@@ -21,6 +21,10 @@ This repository is a curated study workspace for building depth beyond surface-l
 
 ## Recommended learning paths
 
+### New to computer science? Start here
+
+If you have never studied computer science, read the [CS prerequisites guide](PREREQUISITES.md) first. It builds everything from transistors and bits up to networks, databases, and distributed systems in 15 collapsible sessions, with quizzes and a full glossary.
+
 ### For system design interviews
 
 1. Start with the [HLD roadmap](HLD/ROADMAP.md) and [interview framework](HLD/04-design-case-studies/21-interview-framework.md).

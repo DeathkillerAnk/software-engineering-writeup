@@ -2,7 +2,7 @@
 
 > A complete fast-track reference: the 5-step interview framework, estimation math, core building blocks with options & trade-offs, 8 full archetypes solved step-by-step, cross-cutting patterns, and SDE 3 verbal coaching.
 >
-> **Quick Links:** [HLD Curriculum Index](README.md) · [Master Cheat Sheet](CHEATSHEET.md) · [Problem Bank](PROBLEM-BANK.md) · [Worked Solutions](SOLUTIONS.md)
+> **Quick Links:** [HLD Curriculum Index](README.md) · [Master Cheat Sheet](CHEATSHEET.md) · [Problem Bank](PROBLEM-BANK.md) · [Worked Solutions](SOLUTIONS.md) · [CS Prerequisites (start here if new to CS)](../PREREQUISITES.md)
 
 ---
 
