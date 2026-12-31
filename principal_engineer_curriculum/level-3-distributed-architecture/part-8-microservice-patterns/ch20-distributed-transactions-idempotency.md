@@ -1,18 +1,165 @@
 # Chapter 20 — Distributed Transactions and Idempotency
 
 ## Difficulty
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Chapter** — One self-contained lesson in this curriculum (a *curriculum* is a planned sequence of lessons). This is Chapter 20. It leans on earlier chapters, but the boxes in this file explain every term again so you can read it on its own.
+
+**Difficulty label (Advanced → Expert)** — A rating of how hard the material is. *Advanced* means it goes into fine detail that many working programmers do not fully know; *Expert* means it touches subtle problems that even experienced engineers get wrong. The arrow `→` simply means "ranging from this to that": the chapter starts at Advanced and ends at Expert. Do not be discouraged. Every word is explained from scratch in these boxes, and it is normal to read tricky parts twice.
+
+**Transaction** — A group of changes that must be treated as one unit: either *all* of them happen, or *none* of them do.
+- *Analogy:* moving money between two bank accounts. "Take $50 from Alice" and "give $50 to Bob" must both happen. If only the first happened, $50 would vanish.
+
+**Distributed transaction** — The same idea, but the changes live on different computers that talk to each other over a network (a *network* is a set of computers connected by cables or Wi-Fi so they can send each other messages). Making "all or nothing" work across several computers is much harder than on one, because messages can be slow or lost and any computer can crash at any moment. This is the first half of the chapter title.
+
+**Idempotency (adjective: idempotent)** — A property of an action: doing it many times has exactly the same effect as doing it once. This is the second half of the chapter title.
+- *Analogy:* pressing the "up" button of an elevator. Pressing it once or five times, the elevator still comes once.
+- *Counter-example:* ringing a doorbell is *not* idempotent: three presses, three rings.
+- *Why it matters:* when computers talk over unreliable networks, they often have to repeat requests. Idempotent requests are safe to repeat.
+</details>
+
 Advanced → Expert
 
 ## Importance
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Software / bug** — *Software* is the set of instructions that tells a computer what to do. A *bug* is a mistake in those instructions that makes the computer do something unintended.
+
+**Service (e.g. "payment service")** — A program that runs continuously on a computer and does one job for other programs that ask it to. A *payment service* is a service whose job is to take money from customers. Other programs send it a *request* ("charge this customer $20") and it sends back a *response* ("done" or "failed").
+- *Analogy:* a restaurant kitchen. Waiters (other programs) hand in orders (requests) and receive plates (responses).
+
+**Charge (charging a card)** — Taking money from a customer's bank card as payment for something they bought.
+
+**Network** — Computers connected so they can send messages to each other. The Internet is a giant network. Messages over a network take time and can be delayed, duplicated or lost.
+- *Analogy:* a postal system. Letters usually arrive, but sometimes slowly, twice, or never.
+
+**Timeout** — A rule that says "if I have not received an answer within N seconds, stop waiting and treat it as a problem." The program gives up waiting, but it does *not* learn what really happened on the other side.
+- *Example:* you phone a friend, it rings for 30 seconds, you hang up. You still do not know if they were home.
+
+**Network partition** — A situation where the network breaks into pieces so that some computers cannot reach others, even though every computer is still running fine.
+
+**Unknowable ("did this operation succeed? is genuinely unknowable")** — After a timeout, the sender truly has no way to tell whether the other side did the work. The work may have happened and only the answer got lost, or the request may never have arrived.
+
+**Retry** — Sending the same request again after a failure or timeout, hoping it works this time. Retries are necessary for reliability, but they are dangerous if the action is not idempotent.
+
+**Exactly once / zero times / twice** — The ideal for a payment is that the charge happens exactly one time. *Zero times* means the customer got the product for free; *twice* means the customer paid double. Both are failures.
+
+**State** — The information a system currently remembers (for example "this order is paid", "the stock count is 49"). Actions that change that information are called *state-changing*.
+
+**Effect / side effect** — A real change in the world caused by an action: money moved, a row saved, an email sent. Reading information has no side effect; charging a card does.
+
+**Duplicate** — The same request or message arriving more than once.
+
+**Idempotency** — *Doing an action many times has the same effect as doing it once.* *(explained fully in "Difficulty" above)*
+
+**Correctness** — The system always does the right thing, even when things go wrong (slow networks, crashes). A system that is only right when nothing fails is *not* correct.
+
+**Distributed system** — A system built from many computers cooperating over a network so that, to users, it looks like one service. Online banking, Netflix and Uber are distributed systems. This chapter is where correctness meets that world.
+
+**Financial-grade reliability** — A very high standard, like the one used for money: no lost money, no duplicated money, and a record that can be checked afterwards.
+
+**Inventory deduction** — Reducing the "number in stock" count when something is sold. If it runs twice for one sale, the shop believes it has fewer items than it really does.
+
+**API (Application Programming Interface)** — A set of agreed-upon requests that one program can send to another program (for example "charge this card"). *"API calls to external systems"* means your program asking a program owned by another company (like a payment processor) to do something.
+
+**Database / database write** — A *database* is a program that stores information in an organised, long-lasting way (like a very strict digital filing cabinet). A *write* is saving or changing information in it.
+
+**Async confirmation (asynchronous)** — Instead of waiting for an immediate "done" reply, the sender carries on and a confirmation arrives later, separately. Because the confirmation may arrive late, twice, or not at all, it is a classic source of duplicated or lost writes.
+
+**"Must Know"** — The curriculum's top importance rating: do not skip this chapter.
+</details>
+
 **Must Know** — Money cannot be invented or destroyed by software bugs. When a payment service charges a customer, it must happen exactly once — not zero times (customer gets the product for free), not twice (customer is double-charged and furious). The unreliability of networks means that "did this operation succeed?" is genuinely unknowable in the presence of timeouts and network partitions. Idempotency is the engineering solution: design every operation so that calling it multiple times has the same effect as calling it once. This chapter is where distributed systems correctness meets financial-grade reliability. The same principles apply anywhere state must not be duplicated or lost: inventory deductions, API calls to external systems, database writes with async confirmations.
 
 ## Prerequisites
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Prerequisite** — Something you should already understand before starting. The lines below name earlier chapters. You do not need to have read them, because the terms are explained here.
+
+**Database / SQL** — A *database* stores information durably. *SQL* (Structured Query Language) is the language used to talk to the most common kind of database (a *relational* database, which stores data in tables with rows and columns, like a spreadsheet). In this chapter the SQL database used is PostgreSQL.
+- *Example:* `SELECT name FROM users;` means "give me the name column from the users table".
+
+**Consistency** — The promise that everyone looking at the data sees a sensible, agreed-upon version of it, not a half-updated mix.
+
+**Consensus** — A way for several computers to agree on one decision (such as "which update came first?") even if some crash or messages get lost.
+
+**Linearizability** — The strongest consistency promise: the system behaves as if there were only one copy of the data and each operation happened at one instant. After a write finishes, every later read sees it.
+- *Analogy:* a single shared whiteboard. Once someone writes on it, everyone who looks afterwards sees the new text.
+
+**Exactly-once semantics** — The guarantee that each message or request has its effect one time, not zero and not two. ("Semantics" just means "what it means / what is promised".)
+
+**ACID** — Four promises a good database gives for a transaction. *Atomicity*: all steps happen or none do. *Consistency*: rules you defined (e.g. "balance cannot be negative") are never broken. *Isolation*: transactions running at once do not see each other's half-finished work. *Durability*: once the database says "saved", it survives a crash.
+
+**Transaction** — A group of database changes treated as one all-or-nothing unit. *(explained fully in "Difficulty" above)*
+
+**Unique constraint** — A rule you give the database: "no two rows may have the same value in this column". If a program tries to insert a duplicate, the database refuses. Because the database itself enforces it, it works even when many programs write at the same moment.
+- *Example:* a "username" column marked UNIQUE: only one account can be called `sam`.
+
+**`SELECT ... FOR UPDATE`** — A SQL command that reads a row and also *locks* it, so other programs that want to change it must wait. It stops two programs from updating the same row based on stale information.
+
+**Saga** — A way to do a multi-step business process across several services without one giant transaction: each step is a small local transaction, and if a later step fails, earlier steps are undone by running *compensating actions* (e.g. "refund the payment").
+
+**CQRS (Command Query Responsibility Segregation)** — Using one design for *writing* data (commands) and a separate design for *reading* it (queries), so each can be optimised.
+
+**Event sourcing** — Storing a history of everything that happened (events such as "item added", "payment received") instead of only the current value. The current state is computed from the history.
+- *Analogy:* a bank statement listing every deposit and withdrawal, rather than just today's balance.
+
+**Outbox pattern** — A trick for saving data *and* announcing an event reliably: write the event into an "outbox" table in the *same* database transaction as the data, and let a separate helper publish outbox rows later. (Section 4 of this chapter explains it in depth.)
+
+**At-least-once delivery** — A promise that a message will arrive one or more times (never zero), but possibly twice or more. It is the easy-to-provide guarantee, and it is why consumers must handle duplicates.
+
+**Message queue / Kafka** — A *message queue* holds messages from one program (the *producer*) until another program (the *consumer*) reads them. *Apache Kafka* is a very widely used system of this kind that stores messages in ordered logs and can serve huge volumes. *Kafka exactly-once semantics* are special Kafka features that avoid duplicates.
+</details>
+
 Chapter 8 — Consistency, Consensus (linearizability, exactly-once semantics)
 Chapter 12 — SQL Databases (ACID transactions, unique constraints, SELECT FOR UPDATE)
 Chapter 18 — Saga, CQRS, Event Sourcing (Outbox pattern, at-least-once delivery)
 Chapter 6 — Message Queues (Kafka exactly-once semantics)
 
 ## Learning Objectives
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Learning objective** — A statement of what you will be able to do after studying. The list below is the chapter's checklist.
+
+**Idempotency key** — A unique label (such as `ik_abc123`) that the sender attaches to a request. If the same request is sent again with the *same* label, the receiver knows "I have seen this one" and does not repeat the work. The label identifies the *intent* ("charge for order 789"), not the individual attempt.
+- *Analogy:* a receipt number. Handing the cashier the same receipt twice does not refund you twice.
+
+**Structure, storage, expiry, scope (of a key)** — The four design decisions for an idempotency key. *Structure*: what the key looks like (random or built from known data). *Storage*: where the system remembers keys it has seen. *Expiry*: how long it remembers them before forgetting. *Scope*: what the key covers (one request? one order? one user per day?).
+
+**Unique constraint** — A database rule that refuses duplicate values in a column. *(explained fully in "Prerequisites" above)*
+
+**`INSERT ... ON CONFLICT`** — A PostgreSQL feature on the "add a new row" command. If adding the row would break a unique rule (the key already exists), you tell the database what to do instead of failing: ignore the new row (`DO NOTHING`) or update the existing one (`DO UPDATE`). It is how "insert if not already there" is done safely in one step.
+
+**At-most-once / at-least-once / exactly-once** — The three delivery promises. *At-most-once*: tried once, never repeated, so it may be lost (0 or 1 times). *At-least-once*: repeated until confirmed, so it may be duplicated (1 or more times). *Exactly-once*: effect happens precisely once. The chapter shows each has a cost.
+
+**Dual-write problem** — When one action must change *two separate systems* (e.g. a database and a message system), and they cannot be changed together atomically (as one indivisible step). One write may succeed and the other fail, leaving them disagreeing.
+
+**Outbox pattern** — Save the data and an "event to publish" in one database transaction; publish later. *(explained fully in "Prerequisites" above)*
+
+**Crash-before-commit / crash-after-commit** — Two moments a program can die. *Commit* is the instant a transaction becomes permanent. Before the commit, everything is thrown away; after it, the data is safe but the program may not have told anyone. A correct design must work in both cases.
+
+**Retry** — Sending a request again after a failure. *(explained fully in "Importance" above)*
+
+**Kafka exactly-once semantics; transactional producers; idempotent consumers** — Kafka can give a *producer* (a program that sends messages) transaction-like features, so that several messages are written as one unit with no duplicates. An *idempotent consumer* (a program that reads messages) remembers which ones it handled so repeats do nothing.
+
+**Production system** — A real system serving real users, as opposed to a test or practice setup. "Identify and fix idempotency failures in existing systems" means finding duplicate-effect bugs in live code.
+</details>
 
 By the end of this chapter you will be able to:
 
@@ -26,6 +173,29 @@ By the end of this chapter you will be able to:
 8. Identify and fix idempotency failures in existing systems.
 
 ## Why This Matters
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Frontend / checkout form** — The *frontend* is the part of an application the user sees and clicks (a web page or phone app). A *checkout form* is the page where a shopper enters payment details and presses a button like "Pay Now".
+
+**HTTP (HyperText Transfer Protocol) and POST** — HTTP is the standard language browsers and apps use to talk to servers over the Internet. A *POST* request is the kind of HTTP message that means "here is some data; please act on it (create something)". Charging a card is done with POST.
+- *Example:* `POST /payments` ≈ "please create a payment".
+
+**Payment service / Stripe** — A *payment service* is the company's own program that handles payments. *Stripe* is a real company whose servers charge bank cards for online shops. The shop's payment service *calls the Stripe API* (sends it requests) instead of talking to banks itself.
+
+**Response and "200"** — Every HTTP response starts with a three-digit *status code* telling the result. **200** means "OK, success". The chapter writes "returns 200" to mean "Stripe says it worked".
+
+**Network hiccup / timeout** — A brief network glitch that makes a message vanish. The payment service waits 5 seconds, hears nothing, and *times out* (gives up waiting). It cannot tell whether the card was charged.
+
+**Double charge / free order** — The two disasters: charging the customer twice, or giving them goods without charging.
+
+**Idempotency key (retrying "with the same key")** — A label attached to a request so the receiver can recognise a repeat and return the *original* answer instead of doing the work again. *(explained fully in "Learning Objectives" above)*
+
+**Foundation of financial-grade distributed systems** — "Call with a key, retry freely, get the same result" is the base technique every money-handling system builds on.
+</details>
 
 A customer clicks "Pay Now" on a checkout form. The frontend sends an HTTP POST to the payment service. The payment service calls the Stripe API. Stripe charges the card. The Stripe API returns 200. Then: a network hiccup. The payment service never receives the 200. The service times out after 5 seconds. From the payment service's perspective: did the charge happen? Unknown.
 
@@ -41,11 +211,47 @@ This pattern — call with an idempotency key, retry freely, get the same result
 
 ## Mental Model
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Mental model** — A simplified picture in your head of how something works, good enough to predict its behaviour. The quote box below is the chapter's one-paragraph model.
+
+**Function and `f(f(x)) = f(x)`** — In maths a *function* `f` takes an input `x` and gives an output `f(x)`. Writing `f(f(x))` means "apply f, then apply f again to the result". If that equals `f(x)`, applying it a second time changes nothing. That is the formal definition of idempotent.
+- *Example:* `f(x)` = "round x to a whole number". Rounding 3.7 gives 4; rounding 4 again gives 4. Idempotent.
+- *Counter-example:* `f(x) = x + 1`. Applying twice gives x + 2, so it is not idempotent.
+
+**Operation / state-mutating operation / side effect** — An *operation* is one action a program performs. *State-mutating* means it changes stored information. A *side effect* is such a lasting change (charging money, saving a row). Pure reading has none.
+
+**At-least-once delivery** — Messages are guaranteed to arrive, but possibly more than once. *(explained fully in the "Prerequisites" block above)*
+
+**Retry** — Sending again after a failure. The model says retries cannot be removed (they give reliability), so the *operations* must be made safe to repeat.
+
+**Correctness property / "opt into"** — A *feature* you can switch on (like a checkbox) versus a *property* that is true only if you carefully design every operation to have it. Idempotency is the second kind: no database setting gives it to you for free.
+</details>
+
 > **An idempotent operation is one where f(f(x)) = f(x). Applying it multiple times produces the same result as applying it once. In distributed systems, this property is essential because at-least-once delivery is the only practical guarantee: messages will be delivered, but may be delivered more than once. The engineering challenge is not to eliminate retries (they're necessary for reliability) but to make the operations being retried idempotent. Idempotency is not a database feature you opt into — it is a correctness property you must design explicitly for every operation that has side effects.**
 
 ---
 
 ## Intuition
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Intuition** — A gut-level understanding gained through a simple comparison, before the formal details.
+
+**Doorbell vs light switch** — Two everyday devices. A *doorbell* is *not idempotent*: each press adds an effect (another ring). A *light switch set to "on"* is idempotent: after the first flip, more flips to "on" change nothing.
+
+**State-mutating operation** — An action that changes stored information (flip a switch, save a payment). *(explained fully in "Mental Model" above)*
+
+**Accumulate / converge** — To *accumulate* is to pile up (each doorbell press adds one more ring). To *converge* is to end up at the same result no matter how many times you repeat (the light ends "on").
+
+**Retry / duplicate** — A *retry* is sending a request again; the repeated request is a *duplicate* of the first. The goal is that only the first one has any effect; later identical ones are recognised and just return the same answer.
+</details>
 
 Think of idempotency like a light switch vs a doorbell.
 
@@ -60,6 +266,41 @@ In distributed systems, you want all state-mutating operations to behave like a 
 ## Visual Explanation
 
 ### The Network Timeout Problem — Why Idempotency Is Required
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Client / server** — A *client* is the program that asks for something; a *server* is the program that answers. Here the client is the payment service and the server is Stripe. (The word "client" is relative: your payment service is a server to the website, but a client of Stripe.)
+
+**Stripe and `POST /charges`** — *Stripe* is a company whose servers charge bank cards for online shops. `POST /charges {amount: 99.99}` is a request: the word `POST` is the HTTP method ("create something"), `/charges` is the path (what to create) and the part in curly braces is the data sent along.
+
+**Request body / JSON** — The data attached to a request is its *body*. `{amount: 99.99}` is written in a style called *JSON* (JavaScript Object Notation): curly braces hold *key: value* pairs, like fields on a form (`amount` is the key, `99.99` is the value).
+
+**Card charged / charge exists** — The money was really taken from the customer. `ch_123` is Stripe's ID for that charge, like a receipt number.
+
+**Response and `200 OK`** — What the server sends back. `200 OK` is the status code for "success". The `▶` arrows in the diagram show messages travelling between the computers.
+
+**Network failure / timeout** — The reply was lost on the way. The client waits 5 seconds, hears nothing, and gives up. This is a *timeout*. It does not know whether the charge happened, so the diagram marks the state as `UNKNOWN`.
+
+**Dilemma** — A choice where every option has a downside. The diagram lists three:
+- *Option A:* retry with no key. Stripe cannot tell it is a repeat, so it creates a *new* charge: $99.99 + $99.99 = $199.98. A **double charge**.
+- *Option B:* give up and show "failed". The customer, reasonably, presses "Pay" again, which is a new request. Same double charge.
+- *Option C:* retry with the *same idempotency key*. Stripe recognises it and returns the original result. Safe.
+
+**Idempotency key / `Idempotency-Key` header** — A unique label that identifies one *intended* action. It is sent in a *header*, which is extra information attached to a request alongside the body (like the address and stamps on an envelope, separate from the letter). Example: `Idempotency-Key: ik_abc123`.
+
+**UUID (Universally Unique Identifier)** — A long random-looking ID (such as `3f2b8c1e-...`) that is so unlikely to repeat that two computers can generate IDs independently and never clash. The client creates one *before* sending the request.
+
+**Processed / stored response** — Stripe keeps a table: key → the answer it gave. On a repeat it looks up the key and returns the saved answer instead of running the charge again. This is called *replaying* the response.
+
+**Idempotency window (24 hours)** — Stripe remembers each key for only 24 hours, then deletes it (*expires*). Remembering forever would cost too much storage, and a repeat after a day is almost certainly a brand-new purchase, not a network repeat.
+
+**Business intent vs network retry** — A *network retry* is the same action re-sent because of a technical failure. A *business intent* is a genuinely new decision by the user ("buy another one"). The key should tell these apart.
+
+**✅ / ❌** — Emoji used in the diagram for "good outcome" and "bad outcome".
+</details>
 
 ```
 Scenario: Payment Service calls Stripe to charge $99.99
@@ -118,6 +359,35 @@ Idempotency Key flow:
 
 ### 1. The Three Delivery Semantics
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Delivery semantics** — The rules that say how many times a sent message or request is *handled*. Three flavours exist.
+
+**Message / request / acknowledgment (ack)** — A *message* or *request* is a unit of information sent from one program to another. An *acknowledgment* (ack) is a small reply saying "I got it".
+- *Analogy:* registered post: the signature on return is the ack.
+
+**At-most-once ("fire and forget")** — Send once and never retry. If something goes wrong, the message is simply lost. The effect happens 0 or 1 times.
+- *Example:* a **UDP** packet. UDP (User Datagram Protocol) is an Internet message format that sends data without checking it arrived; it is fast and used for things like live video, where a lost frame is fine.
+- *Another example:* *analytics events* (counting clicks on a website) where losing a few does not matter.
+- *Problem:* any temporary glitch (a *transient failure*) means the work is never done.
+
+**At-least-once (retry until acknowledged)** — Send, wait for the ack, and resend on timeout until it arrives. The effect happens 1 or more times; the receiver may process the same message twice.
+- *Example:* a **Kafka** consumer (Kafka is a system that stores streams of messages for other programs to read). With *manual commit* the consumer tells Kafka "I have finished up to here" only after it has processed the messages. A crash before that report means the messages are delivered again.
+- *Problem:* without idempotency, duplicates are processed twice.
+
+**Exactly-once** — The effect happens precisely once, however many retries occurred. The chapter calls it the "gold standard" (the best, hardest target).
+
+**Receiver / handler / "coordination state"** — The *receiver* is the program that gets the message; its *handler* is the piece of code that processes it. *Coordination state* means extra information the receiver must keep (such as a list of idempotency keys already seen) to spot duplicates. That bookkeeping is the cost of exactly-once.
+
+**Transactional APIs (Kafka level)** — Kafka offers commands that group several writes into one transaction. They give a true exactly-once inside Kafka. *Practical* exactly-once means at-least-once delivery plus a handler that ignores duplicates, which is simpler and more common.
+
+**"The impossible promise" / Byzantine / partitions** — Over a network that can lose messages, a sender can never be certain whether its last message arrived, so true "exactly-once *delivery*" is impossible. What we build instead is exactly-once *processing*: duplicates are delivered but ignored. *Network partitions* (see above) are one reason for the uncertainty.
+- *Note:* the classic name for this impossibility is the **Two Generals Problem**. *Byzantine fault tolerance* (handling computers that lie or behave arbitrarily) is a related but different topic; the chapter's wording mixes them a little.
+</details>
+
 ```
 At-Most-Once (fire and forget):
   Message/request is sent at most one time.
@@ -155,6 +425,38 @@ The impossible promise:
 ```
 
 ### 2. Idempotency Key Design
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Idempotency key / deduplicate** — A caller-supplied label for one business intent; the server uses it to *deduplicate* (detect and discard repeats). *(explained fully in "The Network Timeout Problem" above)*
+
+**Bit / entropy / "122 bits of entropy"** — A *bit* is the smallest piece of computer data: a 0 or a 1. *Entropy* measures randomness. 122 random bits means 2¹²² (about 5 × 10³⁶) possible values, so a clash between two random keys is astronomically unlikely.
+
+**UUID v4** — A UUID (long unique ID) built from random numbers. Version 4 is the random flavour. It is *globally unique* in practice: no coordination between computers is needed.
+
+**Deterministic composite key** — A key made by joining known facts instead of using random numbers: `{user_id}:{order_id}:{operation}:{timestamp_day}` gives `u789:ord123:charge:2024-01-20`. *Deterministic* means the same inputs always produce the same key, so a client can rebuild it if it lost the original. The curly braces are placeholders; the colons are just separators.
+- *Risk:* a *collision* (two different intents getting the same key). A charge and a second charge of the same order on the same day would look identical.
+
+**Client-side vs server-side generation** — *Client-side* means the key is made by the caller before the request. *Server-side* means the server invents it and returns it. The text explains why server-side fails: if the response is lost in a timeout, the client never learns the key and has nothing to retry with.
+
+**Header / `uuid4()`** — A header is extra information attached to a request (see above). `uuid4()` is a Python function that makes a random UUID v4.
+
+**Client-side database / status PENDING / COMPLETE** — A small store on the user's device (like a phone's local storage) where the client writes its progress: `PENDING` (sent, awaiting result) and `COMPLETE` (finished). If the app restarts, it can find the pending key and retry safely.
+
+**Retry with the same key** — Always reuse the saved key for the same purchase attempt, so the server treats the repeat as a duplicate.
+
+**Scope** — What a single key covers. *Per-operation*: one key per "charge order X". *Per-request*: one key per HTTP request (most common). *Per-user-per-day*: one key per user per calendar day, used for *rate limiting* (capping how many times someone may do something).
+
+**Expiry / TTL** — How long the server remembers a key. *TTL* means "time to live": the lifetime before automatic deletion. Stripe: 24 hours. The chapter's other bullets describe storage that keeps keys until something deletes them.
+- *Note:* Kafka does not really expire "idempotency keys" by consumer-group commit; that line is a loose description of how long duplicates can occur.
+
+**Cleanup / scheduled job** — A *scheduled job* is a program that runs automatically at set times. Here it deletes keys older than the expiry so storage does not grow forever.
+
+**Window of risk** — Before cleanup, a retry is recognised; after cleanup, the same key is treated as new. That is acceptable because payment clients should not retry after 24 hours.
+</details>
 
 An idempotency key is a unique identifier provided by the caller that represents a specific business intent. The server uses it to deduplicate duplicate requests.
 
@@ -198,6 +500,51 @@ Expiry:
 ```
 
 ### 3. Database-Level Idempotency
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Database-level idempotency** — Letting the database itself refuse duplicates. This is the most dependable method because the database handles many simultaneous requests safely.
+
+**Table, row, column** — A relational database stores data in *tables*. A table is like a spreadsheet: each *column* is a named field (like `amount_cents`) and each *row* is one record (one payment).
+
+**SQL / statement / comment `--`** — *SQL* is the language used to command the database. Each instruction ends with `;`. A line starting with `--` is a *comment*: notes for humans, ignored by the database.
+
+**`CREATE TABLE`** — Makes a new table and lists its columns with their types and rules.
+
+**Data types** — `UUID` (a unique ID), `TEXT` (any text), `BIGINT` (a very large whole number, up to roughly 9 quintillion), `INT` (a smaller whole number), `CHAR(3)` (exactly three characters, e.g. the currency code `USD`), `TIMESTAMPTZ` (a date and time that includes the time zone), `JSONB` (JSON data stored in a compact searchable form).
+
+**`PRIMARY KEY`** — A column (or set of columns) whose value uniquely identifies every row and can never be empty. Think of it as a passport number.
+
+**`NOT NULL` / `NULL`** — `NULL` means "no value". `NOT NULL` forces the column to always contain something.
+
+**`UNIQUE`** — The unique constraint: no two rows can share the same value in that column. Here it is put on `idempotency_key`, so a second payment with the same key is rejected by the database.
+
+**`DEFAULT` / `gen_random_uuid()` / `NOW()`** — `DEFAULT x` fills in a value automatically when none is given. `gen_random_uuid()` produces a random UUID; `NOW()` produces the current date-time.
+
+**Money as `amount_cents`** — Prices are stored as whole numbers of cents (`9999` = $99.99). Decimal fractions can cause tiny rounding errors, so money is kept as integers.
+
+**`CREATE INDEX ON payments (order_id)`** — An *index* is a sorted lookup structure, like the index at the back of a book, that lets the database find rows by that column quickly. `DESC` means sorted newest-first.
+
+**`INSERT INTO ... VALUES (...)`** — Adds a new row. The first list names the columns; `VALUES` gives the data in the same order. Text is wrapped in single quotes.
+
+**`ON CONFLICT (idempotency_key) DO NOTHING`** — "If a row with this key already exists, quietly skip the insert instead of failing." So the second identical request creates nothing.
+
+**`RETURNING`** — Asks the database to send back columns of the affected row right away. With `DO NOTHING` the duplicate returns *nothing* (no new row), so the caller must run a separate `SELECT` (a read) to get the existing row.
+
+**`ON CONFLICT ... DO UPDATE SET updated_at = payments.updated_at`** — On a duplicate, perform a harmless "update" that changes nothing, purely so that `RETURNING` hands back the existing row. `payments.updated_at` means that column's current value.
+
+**Pattern 2: idempotency table** — A separate table (`idempotency_records`) that only tracks keys. It stores a **request hash**, the saved `response`, and `expires_at`. A *hash* is a fixed-length fingerprint of data (here SHA-256): identical requests give identical fingerprints, so a different request using an old key is detected.
+
+**Stored function (`CREATE OR REPLACE FUNCTION`)** — A reusable piece of code that lives inside the database, written in the language **PL/pgSQL** (PostgreSQL's procedural language). Pieces inside it: `p_key` and `p_request` are inputs; `RETURNS JSONB` is the output type; `$$ ... $$` quotes the body; `DECLARE` lists local variables; `:=` assigns a value; `BEGIN ... END` marks the code; `IF ... THEN ... END IF` makes a decision; `!=` means "not equal"; `RAISE EXCEPTION` stops with an error; `SELECT * INTO v_record` loads a row into a variable; `%ROWTYPE` means "a variable shaped like a row of that table"; `::TEXT` converts a value to text; `INTERVAL '24 hours'` is a length of time; `encode(digest(..., 'sha256'), 'hex')` computes the SHA-256 fingerprint and writes it as hexadecimal text; `RETURN` hands back a value; `NULL` here signals "first call, go ahead and process".
+- *Note:* `digest()` requires the `pgcrypto` extension in PostgreSQL, and the "stored procedure" is technically a function.
+
+**Pattern 3: natural keys / composite key** — Sometimes the business data already identifies the action. One reservation per `(order_id, product_id)` is a *composite* primary key (two columns together). Inserting it again with `DO NOTHING` is automatically safe. A wallet transaction table can use `transaction_id` as the key, so a repeat refund is rejected.
+
+**Inventory / reservation / wallet / credit** — *Inventory* is stock on hand; a *reservation* sets items aside for an order; a *wallet* is a stored balance; a *credit* adds money to it (positive amount); a *debit* removes it (negative).
+</details>
 
 The most robust approach: use the database's uniqueness guarantees to enforce idempotency.
 
@@ -333,6 +680,40 @@ ON CONFLICT (transaction_id) DO NOTHING;
 
 ### 4. The Dual-Write Problem — Database and Message Bus
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Message bus / event / publish** — A *message bus* (such as Kafka) carries messages between programs. An *event* is a message saying "something happened" (`PaymentCompleted`). To *publish* is to put it on the bus for others to read.
+
+**Atomic** — Indivisible: either completely done or not at all, with no halfway state.
+
+**Dual write** — Changing two separate systems (the database and the message bus) in one action. They cannot be committed together, so one can succeed while the other fails.
+
+**Java code basics** — Java is a widely used programming language. `public void processPayment(Payment payment)` defines a *method* (a named routine): `public` means callable from anywhere, `void` means it returns nothing, and `Payment payment` is an input called `payment`. Lines starting `//` are comments. `paymentRepository.save(...)` calls the `save` action on a helper object that stores data; the dot means "the action belonging to this object". `new` creates a fresh object. `{ ... }` encloses a block of code.
+
+**`@Transactional`** — An *annotation* (a label starting with `@`) from the Spring framework that tells it "run this whole method inside one database transaction: commit if it ends normally, roll back if it throws an error". **Commit** makes changes permanent; **rollback** discards them.
+
+**`kafkaTemplate.send("payments.completed", event)`** — Spring's tool for putting a message on a Kafka *topic* (a named channel, like a mailbox label) called `payments.completed`.
+
+**JVM (Java Virtual Machine)** — The program that runs Java code. "JVM crash" means the whole Java process dies suddenly.
+
+**The three failure modes** — (1) DB saved but Kafka publish failed: the payment is recorded but nobody is told, so the order is never fulfilled. (2) Kafka publish succeeded but the DB commit failed: others act on a payment that does not exist. (3) A crash before the commit: same as 2, because Kafka is not part of the database transaction. **Reconciliation** (comparing two records and fixing differences) becomes a "nightmare".
+
+**Outbox pattern in code** — Save the payment *and* an outbox row inside one transaction, so both are saved or neither. `OutboxEvent.builder().aggregateId(...).eventType(...).payload(...).build()` uses the *builder pattern*: set fields one by one, then `.build()` makes the object. `aggregateId` is the ID of the thing the event is about; `payload` is the event's data converted to text by `serialize(...)`.
+
+**Relay (`@Scheduled(fixedDelay = 100)`)** — A background helper that runs repeatedly (here 100 ms after the previous run finishes). It reads `findUnpublished()` rows, sends each to Kafka, then `markPublished`. `.forEach(event -> {...})` runs the code for every item, where `event ->` is a *lambda* (a small inline function that takes `event`).
+- *At-least-once:* if the relay dies between sending and marking, it sends again after restart, so a duplicate may reach consumers. They must be idempotent.
+- *Note:* `send()` returns before Kafka confirms. Marking published straight after, as written, can lose events (see "Common Senior Engineer Mistakes").
+
+**Invariant** — A statement that is always true. Here: a payment marked SUCCEEDED always has an outbox event, because they were written in one transaction.
+
+**2PC (two-phase commit)** — A heavy protocol that coordinates a commit across several systems (all say "ready", then all commit). It is slow and fragile, so the outbox avoids it.
+
+**Eventually** — Not immediately, but guaranteed to happen if the system keeps running and retrying.
+</details>
+
 The dual-write problem: how do you atomically update a database AND publish a message/event? (You already saw the Outbox Pattern solution in Chapter 18. Here we go deeper into why it's not optional.)
 
 ```
@@ -417,6 +798,30 @@ The gap: outbox event published → order service processes it.
 ```
 
 ### 5. The Payment Operation — End-to-End Idempotency
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**End-to-end** — Covering the whole path from beginning to end (client, service, external API, database, messages), not just one part.
+
+**Java keywords in this code** — `@Service` labels a class as business logic. `class` defines a blueprint for objects. `String` is text. `Optional<Payment>` is a box that may or may not contain a payment (`isPresent()` checks, `get()` opens it). `if (...) { ... }` runs code only when the test is true. `==` compares values. `return` sends back a result. `try { ... } catch (X e) { ... }` runs code and handles a named error if it occurs. `throw new ...` raises an error. `enum` values like `PaymentStatus.PENDING` are fixed named choices. `log.info("... key={}", key)` writes a message to the log; `{}` is replaced by the value. `UUID.randomUUID()` makes a random ID.
+
+**State machine / PENDING, SUCCEEDED, FAILED** — A thing that is always in exactly one *state* and moves between states by rules. A payment starts `PENDING` (in progress, outcome unknown), then moves to `SUCCEEDED` or `FAILED`.
+
+**In-flight** — Currently being processed and not yet finished.
+
+**Thread** — One independent line of work running inside a program. Several threads can handle several requests at the same time.
+
+**Timeout vs decline** — A *timeout* is uncertain (leave PENDING and retry with the same key). A *decline* (`StripeDeclinedException`) is a definite "no", so mark FAILED.
+
+**Polling** — Repeatedly asking "is it done yet?" instead of being told.
+
+**Background job / reconciliation loop** — A program that periodically finds old PENDING payments and asks Stripe what happened. It guarantees nothing stays PENDING forever.
+- *Note:* the code throws an exception for a timeout inside an `@Transactional` method. By default Spring *rolls back* on such errors, which would erase the PENDING row. In real code you usually commit the PENDING row first (in a separate transaction) before calling Stripe.
+- *Note:* the "check, then insert" in Step 1 can race when two requests run together. The unique constraint from Section 3 is what makes it truly safe.
+</details>
 
 A complete payment operation that is correct under every failure mode:
 
@@ -518,6 +923,34 @@ This is the reconciliation loop: ensures no payment stays in PENDING indefinitel
 ```
 
 ### 6. Kafka Exactly-Once Semantics
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Apache Kafka** — Software that stores streams of messages in order so other programs can read them. A **broker** is one Kafka server; a **topic** is a named stream (like a folder of messages); each topic is split into **partitions** (separate ordered lines of messages, so work can be shared); each partition is a **log** (a list you only add to at the end). A **producer** writes messages; a **consumer** reads them; each message's position in a partition is its **offset**. A **consumer group** is a team of consumers sharing the work, and it records ("commits") how far it has read.
+
+**Semantics (exactly-once)** — The promise made. Kafka gives two tools, described below.
+
+**Java setup code** — `Properties props = new Properties();` creates a settings box; `props.put(KEY, value)` adds one setting. `ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG` is the name of the setting "enable.idempotence"; `true` switches it on. `//` starts a comment.
+
+**Idempotent producer** — Kafka's built-in duplicate filter on the sending side. The producer gets an ID (*producer ID*) and numbers each message per partition (*sequence number*). The broker remembers the highest number seen: a repeat (`≤` the max, meaning "less than or equal to") is ignored; the next number (`max + 1`) is accepted; a jump means something is missing.
+- It sets safe defaults: `acks=all` (a message counts as sent only after *all in-sync replicas* — the up-to-date backup copies, the **ISR** — have it); `max.in.flight.requests.per.connection=5` (at most 5 unconfirmed requests at a time, so ordering can be checked); `retries=MAX_INT` (retry for as long as it takes; `MAX_INT` is the biggest whole number a 32-bit integer can hold, about 2.1 billion).
+- *Scope:* only producer to broker. It does *not* make consumer-side work idempotent.
+- *Note:* when the broker sees a sequence gap it rejects the message with an error (the producer then fails or retries); it does not request retransmission.
+
+**Transactional producer** — A producer that can write to several topics and partitions *atomically* (all become visible together or none do). Pieces: `TRANSACTIONAL_ID_CONFIG` names this producer so Kafka can tell restarts of the same producer apart; `KafkaProducer<String, String>` is a producer whose message keys and values are both text (the `<...>` are *generics*, which declare the data types); `initTransactions()` registers it; `beginTransaction()` starts; `send(new ProducerRecord<>(topic, key, value))` queues a message; `commitTransaction()` publishes everything at once; `abortTransaction()` cancels it. `try { ... } catch (Exception e) { ... }` runs the steps and cancels the transaction if any error occurs. `throw e;` re-raises the error.
+
+**Read-process-write with `sendOffsetsToTransaction`** — Moving the consumer's offset ("I have processed up to message N") *inside* the same transaction as the output. `Map.of(new TopicPartition("orders.incoming", 0), new OffsetAndMetadata(currentOffset + 1))` builds a small lookup: partition 0 of topic `orders.incoming` maps to the next offset to read. Result: either both the output and the progress are saved or neither, so a restart neither loses nor repeats work.
+
+**Kafka Streams** — A Java library for processing Kafka messages as a pipeline. `StreamsConfig.PROCESSING_GUARANTEE_CONFIG` set to `EXACTLY_ONCE_V2` turns on exactly-once (**EOS**, Exactly Once Semantics, version 2 is the faster implementation). `builder.stream("orders.incoming")` reads a topic; `.mapValues(order -> ...)` changes each message (`->` begins a lambda, a tiny inline function); `.filter((key, order) -> ...)` keeps only matching messages; `.to("orders.ready")` writes the result. **Rebalance** means Kafka redistributing partitions among consumers (for example when one dies).
+
+**Application-level idempotent consumer** — The most common practical pattern. `@KafkaListener(topics = ...)` marks a method that Spring calls for each message; `@Transactional` wraps the handler in one database transaction; `ConsumerRecord<String, String>` is the received message; `deserialize(...)` turns text back into an object; `record.headers().lastHeader("event_id")` reads a header (extra labelled info) holding the unique event ID; `existsById(eventId)` asks "have I already processed this?"; if so, `return` ends early (skip). Otherwise it does the real work and saves a `ProcessedEvent` (event ID + time `Instant.now()`) **in the same transaction**, so "done" and "recorded as done" succeed or fail together.
+- *Note:* `.value().toString()` on raw bytes does not give readable text in Java; real code should construct a `String` from the bytes.
+
+**`processed_events` table / retention** — A table remembering handled event IDs. **Retention** is how long Kafka keeps messages (7 days here). Since nothing older than retention can be redelivered, the cleanup `DELETE FROM processed_events WHERE processed_at < NOW() - INTERVAL '7 days'` is safe. (`DELETE` removes rows; `WHERE` filters which; `<` means "earlier than".)
+</details>
 
 Kafka provides two mechanisms for exactly-once behavior:
 
@@ -638,6 +1071,29 @@ public void handlePaymentCompleted(ConsumerRecord<String, String> record) {
 
 ### 7. Idempotency Across Service Boundaries — HTTP API Design
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Service boundary** — The line between two separate programs (services) that talk over a network. Idempotency must hold across that line.
+
+**REST API / HTTP method** — A *REST API* is a common style of API on top of HTTP. Each request has a *method* (verb) saying what kind of action it is. Idempotent by definition: `GET` (read), `HEAD` (read only the headers), `PUT` (replace a resource with this exact version — doing it twice leaves the same final state), `DELETE` (remove; a second delete finds it already gone and returns 404 "not found", which is not harmful). **Not** idempotent by default: `POST` (create something — twice creates two) and `PATCH` (partial change; depends, e.g. "add 1" is not idempotent while "set to 5" is).
+
+**`Idempotency-Key` header / IETF draft** — A request header carrying the key. The *IETF* (Internet Engineering Task Force) writes Internet standards; a *draft* is a proposal not yet final.
+
+**Request example** — `POST /payments HTTP/1.1` is the request line (method, path, protocol version); `Content-Type: application/json` says the body is JSON; the braces hold the data.
+
+**HTTP status codes** — `201 Created` (new thing made), `422 Unprocessable Entity` (request understood but unacceptable — used here when a key is reused with *different* data), and `409 Conflict` (clash with current state, e.g. key in use). The **`Idempotent-Replayed: true`** response header tells the client "this is a saved answer, not a fresh run".
+
+**Why refuse different parameters?** If the same key arrives with a different amount, honouring the old result would be wrong and reprocessing would be dangerous. It could be a client bug or an attack.
+
+**Filter / Spring Boot** — *Spring Boot* is a popular Java framework for building servers. A *filter* is code that sees every request before the main logic. Annotations: `@Component` registers it; `@Order(1)` runs it first; `@Autowired` asks Spring to supply a needed helper (`IdempotencyStore`, here backed by **Redis**, a very fast in-memory data store). `implements Filter` means the class follows the Filter contract; `@Override` marks a method replacing the contract's version; `doFilter(...)` is run for each request; `throws IOException, ServletException` lists errors it may raise.
+
+**Code constructs** — `(HttpServletRequest) req` *casts* (treats a general object as a more specific type). `key == null` means "no such header". `||` means "or". `chain.doFilter(...)` passes the request on to the next stage. `byte[]` is an array of bytes; `readAllBytes()` reads the whole body. `sha256(body)` makes a hash fingerprint. `!record.getRequestHash().equals(requestHash)` means "the stored fingerprint is different". `setStatus`/`setHeader`/`getWriter().write(...)` build the response. `"""..."""` is a multi-line text block. `markInFlight(key, ...)` claims the key so a concurrent duplicate cannot also run. `try/catch` clears the claim on error so the client may retry. `Instant.now().plus(Duration.ofHours(24))` means "24 hours from now". `return;` ends the method.
+- *Note:* the sketch does not show how `markInFlight` refuses when another request already holds the key; a real implementation must (for instance with an atomic Redis `SET NX`).
+</details>
+
 For REST APIs, idempotency is expressed through HTTP method semantics and the `Idempotency-Key` header:
 
 ```
@@ -745,6 +1201,30 @@ public class IdempotencyFilter implements Filter {
 
 ### 8. SELECT FOR UPDATE — Preventing Lost Updates
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Concurrent / thread** — *Concurrent* means overlapping in time. A *thread* is one independent line of work inside a program; two threads can serve two customers at once.
+
+**Lost update** — Two programs read the same value, each computes a change from the stale value, and the second write overwrites the first.
+- *Example:* balance $100. Thread A reads 100 and writes 40 (debit 60). Thread B also read 100 and writes 30 (debit 70). Final 30, but $130 was taken from $100 — the true answer should reject B.
+
+**Lock** — A "do not disturb" sign on data: others who want it must wait until the lock is released.
+
+**`SELECT ... FOR UPDATE`** — Reads a row and locks it. Pieces: `BEGIN;` starts a transaction; `COMMIT;` makes it permanent and releases the lock; `ROLLBACK;` cancels it. Thread B *blocks* (waits) at its own `SELECT ... FOR UPDATE` until A finishes, then reads the fresh value 40 and correctly sees insufficient funds.
+- `UPDATE wallets SET balance = 40, version = version + 1 WHERE id = 'w123';` changes a row: `SET` gives new values, `WHERE` picks which row, `version + 1` increments a counter.
+
+**Pessimistic vs optimistic locking** — *Pessimistic* (`FOR UPDATE`): assume conflicts will happen, lock first. *Optimistic*: assume conflicts are rare, do not lock, but check at write time.
+
+**Optimistic locking with a version number** — Each row carries a `version`. The update says "change it only if version is still the one I read" (`WHERE id = ? AND version = ?`). If someone else changed it, zero rows match and the program gets an `OptimisticLockException` and retries with fresh data.
+
+**JPA (Java Persistence API) code** — `@Entity` marks a class as a database table; `@Id` its unique ID; `@Version` the automatically managed version counter. `Long` is a large whole number. `findById(id).orElseThrow(() -> new ...)` fetches the wallet or raises an error if absent. `if (a < b) { throw ... }` rejects the debit if funds are short. `setBalanceCents(...)`/`getBalanceCents()` write/read the field.
+
+**Contention** — Many requests fighting for the same resource. *Low contention* suits optimistic locking (few retries). *High contention* ("hot" rows like a popular wallet) suits `FOR UPDATE` since optimistic retries would pile up.
+</details>
+
 In concurrent systems, two requests reading the same row and both updating it can cause lost updates. `SELECT FOR UPDATE` is the database mechanism to prevent this.
 
 ```sql
@@ -812,6 +1292,27 @@ public void debit(Long walletId, Long amountCents) {
 
 ### 9. The Reconciliation Pattern — Detecting and Fixing Inconsistencies
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Reconciliation** — Periodically comparing two records of the same facts (your database vs the payment processor) and fixing differences. Like checking your bank statement against your own receipts.
+
+**Inconsistency** — Two places disagree (we think PENDING; Stripe says charged).
+
+**Cron expression / `@Scheduled(cron = "0 */5 * * * *")`** — *Cron* is a time-pattern syntax for scheduling jobs. The six fields are second, minute, hour, day-of-month, month, day-of-week; `*/5` in the minute slot means "every 5 minutes".
+
+**Java constructs** — `List<Payment>` is a list of payments. `findByStatusAndCreatedAtBefore(PENDING, time)` is a query meaning "payments with that status created before that time". `Instant.now().minus(Duration.ofMinutes(15))` means "15 minutes ago". `for (Payment payment : stuckPayments) { ... }` repeats for each item. `!= null` means "exists"; `&&` is "and"; `.equals("succeeded")` compares text; `else if` is a further test. `try/catch` with `log.error(...)` records a failure and continues with the next payment so one bad record doesn't stop the batch.
+
+**Source of truth** — The system whose version is final. For charges, that is Stripe, so the job asks Stripe what really happened.
+- *Note:* Stripe does not offer a call named `retrieveByIdempotencyKey`. Real systems store the charge or payment-intent ID, or look up through metadata or a list/search call.
+
+**Outcomes** — succeeded at Stripe: mark SUCCEEDED, publish `PaymentCompleted`. failed: mark FAILED, publish `PaymentFailed`. Not found: the request never arrived, so it is safe to retry.
+
+**Eventually consistent** — Data may disagree briefly but is guaranteed to match after a short time. The **invariant** here: no payment stays PENDING beyond roughly 20 minutes.
+</details>
+
 Even with idempotency, distributed systems can develop inconsistencies. Reconciliation is the background process that detects and corrects them.
 
 ```java
@@ -870,6 +1371,28 @@ public void reconcilePayments() {
 ## Step-by-Step Execution
 
 ### Diagnosing an Idempotency Failure in Production
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Production** — The live system used by real customers. "Diagnosing" means finding the cause of a fault there. A *post-mortem* is a written review afterwards (what happened, why, how to prevent it).
+
+**SQL for investigation** — `SELECT idempotency_key, COUNT(*), MIN(created_at), MAX(created_at)` asks for the key, how many rows have it, and the earliest and latest times. `FROM payments` names the table. `GROUP BY idempotency_key` puts rows with the same key together. `HAVING COUNT(*) > 1` keeps only groups with more than one row (duplicates).
+
+**`information_schema.table_constraints`** — A built-in set of tables describing the database's own structure. Querying it for `constraint_type = 'UNIQUE'` checks if the unique rule exists. Missing means no protection.
+
+**Race condition** — A bug whose outcome depends on exact timing. Two threads both run `findByIdempotencyKey` and both see "not found" before either saves, so both proceed to charge.
+
+**`grep -r "stripeClient.charge" src/`** — `grep` searches text; `-r` means "recursively through all files in the folder"; `src/` is the source-code folder. It finds every place the code charges Stripe, to check the key is passed.
+
+**`ALTER TABLE ... ADD CONSTRAINT uk_idempotency_key UNIQUE (idempotency_key);`** — Changes an existing table by adding the unique rule (`uk_idempotency_key` is the rule's name).
+
+**`DataIntegrityViolationException`** — The Java/Spring error raised when the database rejects an insert that breaks a rule (such as a duplicate key). The fix catches it and returns the existing record.
+
+**Refund / compensate / canonical** — A *refund* returns money. To *compensate* is to make up for a mistake (credit plus an apology). The *canonical* charge is the single one deemed the real one; the other is refunded.
+</details>
 
 ```
 Symptom: customers report double charges. Finance team sees duplicate entries in Stripe.
@@ -935,6 +1458,31 @@ Step 6: Reconcile existing duplicates:
 
 ### Stripe's Idempotency Implementation
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Deep dive** — A detailed look at how a real system works.
+
+**Stripe** — A company whose servers process online card payments for many shops. Its idempotency design is widely copied.
+
+**Distributed database / Vitess / MySQL** — A *distributed database* spreads data over many computers. *MySQL* is a popular database; *Vitess* is software that spreads MySQL across many servers. The chapter says Stripe "likely" uses it; that is a guess, not a confirmed fact.
+
+**Partitioned by key / hot-spot** — *Partitioned* (sharded) means data is split into groups placed on different machines according to the key. A *hot spot* is one machine overloaded because too much traffic lands on it; splitting by key value spreads load evenly.
+
+**24-hour window / expire** — Keys are forgotten after a day (explained above).
+
+**Request body fingerprint** — Stripe stores a hash of the request's data. Same key with different data (say, a different `amount`) returns a `400` error (400 means "bad request") with the code `idempotency_key_reuse_with_different_params`.
+
+**In-flight locking / `409 Conflict`** — While one request with a key is running, a second with that key is refused with `409` ("key is in use"), preventing two simultaneous runs.
+
+**Distributed lock** — A lock that works across several computers, used so only one takes the key at a time.
+
+**Atomic storing** — The charge and the "key to response" record are stored in the same internal transaction, so a crash cannot leave one without the other.
+- In the flow: crash before storing means a retry processes fresh (safe, nothing happened); the atomic transaction removes the risky in-between case.
+</details>
+
 Stripe's idempotency implementation is one of the most well-documented in the industry. Key design decisions:
 
 **Storage:** Idempotency keys stored in a distributed database (likely Vitess/MySQL at their scale). Keys are partitioned by the key value itself for hot-spot prevention.
@@ -965,6 +1513,23 @@ Stripe server-side idempotency flow:
 ```
 
 ### Exactly-Once in Financial Ledgers
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Ledger** — A permanent, add-only list of every money movement. Balances are *derived* by adding up the entries.
+
+**Double-entry bookkeeping** — An accounting method (in use since the 1400s; the chapter cites 1494) where every transaction is recorded twice: a **debit** in one account and a matching **credit** in another, so the books always balance.
+- *Example:* a customer pays $99.99: debit the customer wallet 9999 cents, credit the revenue account 9999 cents.
+
+**Natural idempotency** — The structure itself blocks duplicates: both entries share a `transaction_id`, and a unique rule on `(transaction_id, account_id, entry_type)` stops the same entry from being recorded twice.
+
+**SQL features** — `CHECK (entry_type IN ('DEBIT', 'CREDIT'))` accepts only those two words; `CHECK (amount_cents > 0)` forbids zero or negative amounts. `UNIQUE (a, b, c)` makes the *combination* unique. `ON CONFLICT (...) DO NOTHING` ignores a duplicate. `BEGIN; ... COMMIT;` wraps both inserts in one transaction.
+
+**Balance query** — `SUM(CASE WHEN entry_type = 'CREDIT' THEN amount_cents ELSE -amount_cents END) AS balance_cents` adds credits and subtracts debits: `CASE WHEN ... THEN ... ELSE ... END` is "if / otherwise", `SUM` adds all, `AS` gives a nickname to the result column, `WHERE account_id IN (...)` limits to listed accounts, `GROUP BY account_id` totals each account separately. A read-only query has no side effects, so it is itself idempotent.
+</details>
 
 Double-entry bookkeeping (the foundation of accounting since 1494) is inherently idempotent:
 
@@ -1016,6 +1581,27 @@ GROUP BY account_id;
 
 ### Uber's Payment System — Idempotency at Scale
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Uber / trip** — Uber is a ride-hailing company; a *trip* is one ride. It handles millions of payments daily, hence "at scale" (very large volume).
+
+**Payment method / deterministic key** — A *payment method* is the card or wallet used. Uber's key `{trip_id}:{payment_method_id}:{amount}` is *deterministic*: built from known facts rather than random. If the phone loses signal mid-charge, it can rebuild the same key and retry, so no stored key is needed.
+- *Trade-off:* two genuinely separate charges with the same trip, method and amount would collide.
+
+**Mobile app / connectivity** — The rider's phone app; *connectivity* is whether it has a working network connection.
+
+**Split payments / Uber for Business** — One trip paid partly by a personal card and partly by a company account. Each part gets its own key (`{trip_id}:personal`, `{trip_id}:business`).
+
+**Saga with compensation** — Both parts must succeed or both are undone. If one fails, the other is reversed by a compensating action (a refund). *(Saga explained in "Prerequisites" above)*
+
+**Reconciliation job** — Runs every 5 minutes; finds payments PENDING over 10 minutes; asks processors (**Stripe**, **Braintree** — a similar payment company) what happened; resolves or *escalates* (hands to humans, the payments operations team).
+
+**SLA (Service Level Agreement)** — A promise about service quality; here, 99.99% of payments resolved automatically within 30 minutes. 99.99% means at most 1 in 10,000 is missed.
+</details>
+
 Uber processes millions of payments per day. Their payment system is designed around explicit idempotency at every layer.
 
 **Trip payment idempotency:**
@@ -1040,6 +1626,26 @@ Uber processes millions of payments per day. Their payment system is designed ar
 ## Failure Scenarios
 
 ### Scenario 1: Idempotency Key Not Passed to External API
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Failure scenario** — A story showing how a real bug appears and how to fix it.
+
+**Braintree** — A payment processor (owned by PayPal) used like Stripe to charge cards through an API. `/transactions` is the endpoint for charging.
+
+**Internal DB / 500 error** — The payment service's own database. A *500* status code means "the server had an internal error". The charge succeeded at Braintree but the service failed to save it and answered 500.
+
+**User retry without a key** — The user sees the error and presses Pay again. Neither request carries a key, so Braintree treats them as two purchases: $150 + $150 = $300.
+
+**Root causes** — (1) no key to Braintree; (2) no key stored on the client; (3) no unique constraint in the database.
+
+**Fix** — Generate the key client-side first and save it in **localStorage** (a small storage area inside the user's web browser that survives refresh); send the same key on every attempt; forward it to Braintree; use `ON CONFLICT (idempotency_key)` to return the existing record.
+
+**Reconciliation fallback / webhook** — Check daily that every Braintree charge has a matching payment row. A *webhook* is a message the processor sends to your server when something happens (a charge was made); comparing webhook events against the table finds orphans.
+</details>
 
 ```
 Payment service: calls Braintree (payment processor) without idempotency key.
@@ -1080,6 +1686,22 @@ Reconciliation fallback:
 ```
 
 ### Scenario 2: Inventory Double-Deduction from Duplicate Saga Events
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Saga / command / event** — A *saga* is a multi-step process spread over services. A *command* is a message telling a service to do something (`ReserveInventory`); an *event* is a message announcing something happened (`InventoryReserved`).
+
+**Consumer offset commit** — A Kafka consumer records how far it has read (its offset). If it crashes after processing but before recording, on restart it reads that message again. This is at-least-once in action.
+
+**Double deduction** — Stock 50, one sale processed twice leaves 48 instead of 49. The shop shows "0" too early and loses a real sale.
+
+**Non-idempotent handler** — `inventory.quantity -= reservation.quantity;` means "subtract". Repeating it subtracts again. `-=` is "decrease by".
+
+**Fix with a natural key** — `existsByOrderId(...)` asks if a reservation for this order exists; if so, log and `return` (skip). Otherwise deduct and save the reservation *in one transaction*. Even better: `INSERT ... ON CONFLICT DO NOTHING` plus a unique rule on `(order_id, product_id)` lets the database do the check.
+</details>
 
 ```
 Order Saga: step 2 sends ReserveInventory command to InventoryService.
@@ -1129,6 +1751,32 @@ Fix:
 
 ### Idempotency Key Lookup Performance
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Performance** — How fast and how much a system can do.
+
+**Lookup / overhead** — A *lookup* is fetching a record by its key. *Overhead* is the extra cost added to each request; the rule says it should be under 10% of total request time.
+
+**Milliseconds (ms)** — Thousandths of a second. 0.3–1 ms is very fast.
+
+**Redis** — A very fast in-memory data store (data kept in RAM, the computer's quick working memory). `GET key` reads; `SET key value EX 86400` saves with an expiry of 86,400 seconds (24 hours). *LAN* means a local network inside one data centre. A single Redis server can do 100K+ *ops/s* (operations per second).
+
+**RPS (requests per second)** — How many requests arrive each second. 10,000 RPS means 10,000 requests per second.
+
+**PostgreSQL store** — A durable database. Indexed lookups take 1–5 ms, writes 2–10 ms. At 10,000 RPS the database may become the *bottleneck* (the part that limits the whole system).
+
+**Write-through cache / durable fallback** — Check fast Redis first, keep the durable record in PostgreSQL. *(Strictly this is a "cache-aside" style read; write-through means writing to both at once.)*
+
+**Record size / bytes / KB / GB** — A *byte* stores one character; **KB** ≈ 1,000 bytes; **MB** ≈ 1,000 KB; **GB** ≈ 1,000 MB. A UUID as text takes 36 bytes. Total about 1–6 KB per key. `1M × 6 KB = 6 GB` (M = million; × = multiply).
+
+**Redis Cluster / shard** — Spreading data over several Redis servers; to *shard* is to split data by key. Alternatively store only a hash and the status code to stay under 1 KB per key.
+
+**Bloom filter** — A compact structure that answers "have I definitely not seen this key?" It never says "no" wrongly (*no false negatives*) but sometimes says "maybe" for a key it hasn't seen (*false positive*, here 1%). It is *probabilistic* (works on chance). **O(1)** means lookup time does not grow with the number of keys. If the filter says "no", skip the database. Memory: 10M keys × 10 bits = 100M bits = 12.5 MB (a *bit* is a single 0-or-1 value; 8 bits make a byte).
+</details>
+
 ```
 Every non-idempotent request requires a lookup before processing.
 Lookup cost must be < 10% of total request processing time.
@@ -1177,6 +1825,38 @@ Bloom filter pre-check (for very high-cardinality idempotency):
 
 ## Trade-offs
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Trade-off** — A choice where gaining one good property costs you another. There is rarely a perfect option, only the best fit for your situation. The two tables below compare approaches along several axes.
+
+**Atomicity** — "All or nothing" (the A of ACID). *Strong* atomicity means the system guarantees it; *weak* means a crash or race can leave half-done work.
+
+**ACID** — Four database promises: Atomicity, Consistency, Isolation, Durability. Redis is "not ACID": it is built for speed and does not give the same guarantees by default (for example a crash can lose the latest writes).
+
+**Complexity / performance / failure handling** — *Complexity*: how hard to build and maintain. *Performance*: speed and capacity. *Failure handling*: what you must do when things break.
+
+**DB UNIQUE constraint** — A database rule against duplicates. Strong, simple, fast. Your code must handle the `ON CONFLICT` outcome (see the earlier "Database-Level Idempotency" section).
+
+**Separate idempotency table** — A dedicated table of keys and saved responses in the same database, so it is covered by the same transactions. It needs a cleanup job to delete old rows.
+
+**Redis key (TTL-based)** — Keys stored in Redis that disappear automatically after a *TTL* (time to live). Fast but weaker durability.
+
+**Application-level check** — A SELECT followed by an INSERT written in your own code. Fast and simple but vulnerable to a **race condition**: two requests both see "not found" and both insert.
+
+**Outbox + relay** — Write data and an event row in one transaction; a separate relay publishes it. The relay may re-send, so it must be idempotent.
+
+**Kafka EOS (Exactly-Once Semantics)** — Kafka's transaction features. Strong but demands careful configuration and has a throughput cost.
+
+**Locking strategies** — *Throughput* is the amount of work done per second. *Contention handling* is how a method behaves when requests compete.
+- **SELECT FOR UPDATE**: locks the row and makes others wait; good for high-value rows like wallets.
+- **Optimistic locking (`@Version`)**: no lock, check a version counter at write time, retry on conflict; good when conflicts are rare.
+- **Distributed lock (Redis `SETNX`)**: a lock shared across services. `SETNX` means "SET if Not eXists" — only the first caller succeeds. Risk: the lock times out while still needed.
+- **No locking (append-only)**: only ever add new rows and never change old ones, so nothing competes. It is the model of **event sourcing** (store the history of events) and **ledgers** (lists of money movements).
+</details>
+
 | Approach | Atomicity | Complexity | Performance | Failure Handling |
 |---------|-----------|------------|-------------|------------------|
 | DB UNIQUE constraint | Strong (DB guarantees) | Low | Excellent | ON CONFLICT handling |
@@ -1197,6 +1877,26 @@ Bloom filter pre-check (for very high-cardinality idempotency):
 
 ## Production Considerations
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Production considerations** — Lessons for running a system for real users, as opposed to a demo.
+
+**Generate the key before the request** — The key must exist on the client *before* sending (see earlier explanation) and be saved durably (written somewhere that survives a restart) so that a retry after an app crash can reuse it. A UUID v4 is a random 128-bit ID.
+
+**Pass-through to external APIs** — Forward the same key to Stripe so Stripe's own duplicate protection works. If you forward nothing, your retry creates a new charge.
+
+**PENDING monitoring** — *Monitoring* means watching metrics and raising an *alert* (a notification to the engineers) when something looks wrong. The chapter's alert rule `COUNT(*) WHERE status='PENDING' AND created_at < NOW() - INTERVAL '15 minutes' > 0` reads as "count payments still PENDING after more than 15 minutes; alert if any." (It is written as shorthand; a real SQL query also needs `SELECT ... FROM payments`.)
+
+**Test idempotency explicitly** — A *unit test* is a small automatic check of one piece of code. Normal tests call something once, so you must write a test that sends the same request twice with the same key and checks that only one payment is created. **CI (Continuous Integration)** is a robot that runs all tests automatically whenever code changes; this test should run there.
+
+**`processed_events` TTL cleanup** — The table of already-handled Kafka events must be trimmed. Kafka *retention* (how long Kafka keeps messages) is 7 days, so deleting older records is safe.
+
+**Expiry longer than retry window / SLA** — The key must be remembered longer than any client might retry (e.g. 1 hour of retries needs more than 1 hour of memory). An **SLA** (Service Level Agreement) is a promise about service, such as how fast incidents are resolved; keys must outlive it. An **incident** is a production problem.
+</details>
+
 1. **Idempotency keys must be generated before the request is sent, not after.** If the key is generated server-side and returned in the response, and the response is lost in a network timeout — the client has no key to retry with. The key must be generated client-side (UUID v4) and stored durably before the request is made.
 2. **Pass idempotency keys through to external APIs.** If your payment service receives an idempotency key from your client and calls Stripe, pass the same key to Stripe (or a deterministic derivative). If you don't, you lose Stripe's idempotency guarantee: your service retries → Stripe creates a new charge.
 3. **Treat PENDING payment states as a critical monitoring metric.** PENDING payments that don't resolve within 15 minutes indicate either: a bug in the reconciliation loop, an external API outage, or a stuck saga. Alert on: `COUNT(*) WHERE status='PENDING' AND created_at < NOW() - INTERVAL '15 minutes' > 0`.
@@ -1208,6 +1908,20 @@ Bloom filter pre-check (for very high-cardinality idempotency):
 
 ## Common Beginner Mistakes
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Key reuse across operations** — Using one idempotency key for different actions (a charge and then a refund). The second action is mistaken for a duplicate and gets the first one's saved answer. One key identifies *one* operation instance.
+
+**Application check without DB constraint** — Code that looks ("SELECT") then writes ("INSERT"). Two **concurrent** requests (overlapping in time) can both see "not found" and both write. Only a database `UNIQUE` rule is atomic.
+
+**Not handling `ON CONFLICT` / `DataIntegrityViolationException`** — With a unique constraint, a concurrent duplicate insert makes the database raise an error. The Java/Spring name for it is `DataIntegrityViolationException`. If uncaught it becomes a *500 Internal Server Error* (an HTTP code for "the server failed"); the code should catch it and return the existing record.
+
+**Message idempotency vs operation idempotency** — The Kafka *idempotent producer* ensures a message appears once in the log. But a *consumer* can still be handed a message again after a crash, so the consumer's action (charge, deduct) needs its own protection (a `processed_events` table or `ON CONFLICT`).
+</details>
+
 1. **Using the same idempotency key for different operations.** Key reuse across different operations (e.g., key for charge also used for refund) corrupts the idempotency store — the second operation gets the first operation's cached response. Keys must be unique per operation instance.
 2. **Checking idempotency in application code without a DB constraint.** Application-level check without DB constraint: two concurrent threads both check simultaneously (read), both see "not exists," both proceed to write. DB unique constraint is the only reliable safeguard against this race.
 3. **Not handling `ON CONFLICT` in client code.** If you add a UNIQUE constraint on `idempotency_key`, concurrent duplicate inserts will throw a `DataIntegrityViolationException`. Client code must catch this and return the existing record — not propagate the exception as a 500 error.
@@ -1217,6 +1931,20 @@ Bloom filter pre-check (for very high-cardinality idempotency):
 
 ## Common Senior Engineer Mistakes
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Scoped to a request, not a business operation** — If the client creates a fresh key on every attempt, a retry of the *same* purchase looks brand new. The client must save the original key (in a database or **localStorage**, small storage inside a web browser).
+
+**Reconciliation that only checks the local database** — Comparing your tables against each other cannot detect that Stripe charged the card while your record was lost. Use the external API as the **source of truth** (the final authority).
+
+**`SELECT FOR UPDATE` on hot rows** — A *hot row* is one that many requests want. Locking it makes them queue (*serialize*: run one at a time), so throughput collapses to however fast one transaction finishes. Alternative: an **append-only ledger** — insert new entry rows (no waiting), and compute the balance by adding them up (*aggregation*).
+
+**Marking published too early** — The outbox *relay* must mark an event as published only after Kafka confirms. `published_at = NOW()` is a column that records the time. `acks=all` is the Kafka setting that makes the broker confirm only after all in-sync replicas (backup copies) have stored the message. Marking early means that if Kafka is down the event is "published" in the table but never delivered.
+</details>
+
 1. **Idempotency key scoped to a request, not a business operation.** A client that makes a fresh request (new UUID) for the same business intent (retrying a failed checkout) has no idempotency protection — they generate a new key because they don't persist the original key. The client must store the key durably (database or localStorage) before making the request.
 2. **Reconciliation job that only checks the local database.** A reconciliation job that compares local `PENDING` records against local `SUCCEEDED` records catches inconsistencies between tables in the same DB. It does NOT catch the case where Stripe charged the card but the DB record is lost entirely (crash before commit). Reconciliation must query the external API (Stripe) as the source of truth.
 3. **`SELECT FOR UPDATE` on hot rows at high concurrency.** A wallet that processes 10,000 transactions per second: `SELECT FOR UPDATE` on the wallet row means all 10,000 transactions serialize (one at a time). Effective throughput: 1 transaction at a time (limited by lock hold time). Solution: account for high-write throughput by using append-only ledger entries (no locking, just INSERT) and deriving balance from aggregation.
@@ -1225,6 +1953,28 @@ Bloom filter pre-check (for very high-cardinality idempotency):
 ---
 
 ## Architecture Smells
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Architecture smell** — A warning sign in a design, like a bad odour: not proof of a bug, but a hint that trouble is likely.
+
+**POST endpoints without key support** — An *endpoint* is a URL an API answers at. `POST` is not idempotent by default, so mobile networks that automatically re-send requests cause double processing.
+
+**Calling an external API without a key** — Timeouts then cause double charges.
+
+**Unmonitored PENDING states** — Stuck payments silently pile up with nobody alerted.
+
+**Processed-events table without TTL** — *TTL* (time to live) auto-deletes old rows. Without it the table grows without bound (*unbounded*), queries slow down (*degrade*), and the duplicate check itself becomes slow.
+
+**Application-only idempotency** — With no database constraint, *concurrent* duplicates (arriving together) slip past the check.
+
+**Server-generated key returned in response** — Lost on timeout, so the client cannot retry safely.
+
+**Mutable balance column** — A *mutable* value is one you overwrite in place. If the balance is stored as a number you update separately from the entries, a crash between the two updates makes them *desync* (disagree). Deriving the balance from the entries avoids this.
+</details>
 
 - **POST endpoints without idempotency key support** → duplicate requests from mobile network retries cause double processing
 - **Payment service that calls external payment API without passing idempotency key** → timeouts cause double charges
@@ -1237,6 +1987,26 @@ Bloom filter pre-check (for very high-cardinality idempotency):
 ---
 
 ## Principal Engineer Perspective
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Principal engineer** — A very senior engineer who guides technical decisions across many teams. This section is how such a person thinks about the topic.
+
+**Correctness vs performance optimisation** — A *correctness* guarantee means the answer is right under failure; an *optimisation* just makes things faster. Idempotency is the first kind.
+
+**"Correct only in the lab"** — Software tested only when nothing fails looks fine, but real networks fail constantly.
+
+**Side effect / same intent** — A *side effect* is a lasting change (charge, deduction). *Same intent* is the same business decision, even if it was sent twice.
+
+**Three questions** — (1) What if this is called twice? (2) What if the reply is lost after success? (3) How do we repair the leftovers? The third needs a **reconciliation loop**, a recurring job that compares systems and fixes mismatches (the "last line of defense").
+
+**Axiom** — A rule accepted as a starting truth. Here: any operation with a side effect must be idempotent.
+
+**"Normal network conditions"** — Things that happen routinely: **TCP retransmissions** (TCP is the Internet's reliable-delivery protocol; it silently re-sends lost data), **load balancer retries** (a *load balancer* spreads requests over servers and may re-send to another), mobile app retries on reconnect, **exponential backoff** (a client waits 1 s, then 2 s, 4 s, 8 s... between retries), and **Kubernetes pod restarts** (Kubernetes is software that runs programs in containers; a *pod* is one running unit, and restarting it cuts in-flight connections — requests currently mid-way).
+</details>
 
 Idempotency is a correctness guarantee, not a performance optimization. It is the difference between a system that is correct under failure and one that only works when nothing goes wrong. In production, things always go wrong: network timeouts happen, clients retry, services restart mid-operation. A system without idempotency is a system that is correct only in the lab.
 
@@ -1257,6 +2027,30 @@ Idempotency is a correctness guarantee, not a performance optimization. It is th
 
 ## Architecture Review Questions
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Architecture review** — A meeting or checklist where engineers examine a design for problems before it ships. The ten questions are a checklist.
+
+**POST/PUT/PATCH endpoints** — HTTP methods that change data. `PUT` replaces a resource (naturally idempotent); `POST` creates (not idempotent); `PATCH` changes part (depends). The `Idempotency-Key` *header* is extra information on the request carrying the key.
+
+**Generated client-side and stored durably** — Created by the caller before sending, and saved where it survives a restart.
+
+**Passed through to external APIs** — Forwarded to **Stripe** and **Braintree** (payment processors) and **Twilio** (a service that sends SMS texts and phone calls).
+
+**DB UNIQUE constraint on `idempotency_key`** — A database rule stopping duplicate keys, versus an application-only check.
+
+**Kafka consumers / `processed_events` / matching Kafka retention** — Consumers can receive repeats; this table records handled event IDs; it should be trimmed on a schedule that matches how long Kafka keeps messages.
+
+**PENDING monitoring and reconciliation** — Payments awaiting an outcome are watched and alerts raised; a job asks the external system to resolve them.
+
+**Append-only ledger vs `SELECT FOR UPDATE`** — For busy balances, insert entry rows instead of locking one row.
+
+**Tested explicitly** — A test calls the same operation twice and checks the second call does not create a second effect.
+</details>
+
 1. For every POST/PUT/PATCH endpoint: is an `Idempotency-Key` header supported? Are duplicate requests with the same key detected and handled correctly?
 2. Are idempotency keys generated client-side and stored durably before the request is sent?
 3. Is the idempotency key passed through to external APIs (Stripe, Braintree, Twilio)?
@@ -1274,6 +2068,26 @@ Idempotency is a correctness guarantee, not a performance optimization. It is th
 
 ### Animation 1: Network Timeout — The Three Possible Worlds
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Animation specification** — A written description of an animated diagram that a designer or developer could build. It is a storyboard in words.
+
+**Panel** — One box in a side-by-side layout. Here three panels show three possible realities.
+
+**Spinner** — A small rotating icon meaning "working".
+
+**Status codes 200 and 402** — `200` means success. `402` is the HTTP code "Payment Required"; Stripe uses it (and similar errors) when a card payment is refused.
+
+**Lightning bolt / network failure** — A visual symbol for a lost message.
+
+**TIMEOUT / "State: ???"** — The sender waited without an answer and cannot know the real state.
+
+**Retry without a key vs with the same key** — Without a key, Stripe makes a second charge (two records: **double charge**). With the same **idempotency key**, Stripe recognises the repeat and returns the original response: one charge. **Idempotent** means repeating has no extra effect. The three panels show why "unknown" is the dangerous one.
+</details>
+
 **Three side-by-side panels: "Charge Happened," "Charge Did Not Happen," "Unknown (Timeout)."**
 
 **Step 1:** Client sends request. Arrow flies from Client to Stripe. Stripe processes (spinner).
@@ -1290,6 +2104,24 @@ Idempotency is a correctness guarantee, not a performance optimization. It is th
 **Caption:** "The only safe retry strategy: same idempotency key. Stripe deduplicates. One charge guaranteed."
 
 ### Animation 2: Database UNIQUE Constraint Race Condition
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Thread** — One independent line of work inside a program. Thread A and Thread B stand for two requests being handled at once.
+
+**Shared table** — Both threads use the same database table; the column `idempotency_key` identifies the business intent.
+
+**Race condition** — The result depends on the exact timing of two threads. Without a constraint, both run `SELECT` (look), both see "not found", and both `INSERT` (add), creating two rows.
+
+**UNIQUE constraint** — The database rule that allows only one row per key. The database processes the two inserts one at a time: the first succeeds; the second fails with a *unique violation* error.
+
+**Catching the exception** — *Exception* means an error raised by code. Thread B *catches* it (handles it on purpose) and reads the row that Thread A made, returning that result. One row exists: "DB-enforced idempotency".
+
+**Atomic** — The database check-and-insert is one indivisible step, which is why it cannot be fooled by timing.
+</details>
 
 **Two threads: Thread A and Thread B. Shared database table with idempotency_key column.**
 
@@ -1311,6 +2143,26 @@ Idempotency is a correctness guarantee, not a performance optimization. It is th
 ## Hands-On Tutorial
 
 ### Implementing End-to-End Idempotent Payment
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Hands-on tutorial** — A guided exercise with working code. It has three parts: a database schema (SQL), a small web server (Python), and test commands (shell).
+
+**Schema / SQL keywords** — A *schema* is the table design. `CREATE TABLE`, `UUID`, `PRIMARY KEY`, `DEFAULT`, `NOT NULL`, `BIGINT`, `CHAR(3)`, `TIMESTAMPTZ` and `NOW()` define columns as in the earlier "Database-Level Idempotency" section. `idempotency_key TEXT NOT NULL UNIQUE` is the column that blocks duplicates. `CREATE INDEX ON payments (order_id);` makes lookups by order quick. `CREATE INDEX ON payments (status, created_at) WHERE status = 'PENDING';` is a **partial index**: it indexes only the PENDING rows, making the reconciliation query cheap and the index small.
+
+**Python and Flask** — *Python* is a popular, readable programming language. *Flask* is a small Python library for building web servers. Lines starting with `#` are comments.
+
+**Python constructs** — `import x` brings in a library (all of these are libraries that ship with Python; in this sample `uuid`, `hashlib` and the date helpers are imported but never actually used). `from a import b` imports one item. `app = Flask(__name__)` creates the web app. `create_engine("postgresql://user:pass@localhost/payments_db")` opens a connection setup to the database using a *connection URL* (user, password, host, database name; `localhost` means this same computer). `@app.route('/payments', methods=['POST'])` is a *decorator* saying "run the next function when a POST arrives at /payments". `def create_payment():` defines a function. `request.headers.get('Idempotency-Key')` reads a header. `if not x:` tests for missing. `return jsonify({...}), 400` sends a JSON reply with status 400 (*bad request*). `request.get_json()` reads the JSON body into a *dictionary* (key-to-value pairs written `{"a": 1}`; `data["order_id"]` fetches one). `with engine.begin() as conn:` opens a database transaction that commits at the end of the block (or rolls back on error). `conn.execute(text("""..."""), {...})` runs SQL; the triple-quoted text may span lines, and `:key`, `:amount` are *bind parameters* filled safely from the dictionary (preventing **SQL injection**, where an attacker sneaks commands into input). `fetchone()` gets one result row; `row.status` reads a column. `str(row.id)` converts to text. `return jsonify(...), 200, {"Idempotent-Replayed": "true"}` returns body, status and extra headers. `try: ... except X as e:` handles named errors. `__name__ == '__main__'` means "if this file is run directly"; `app.run()` starts the server.
+
+**Flow** — Step 1: insert with `ON CONFLICT DO UPDATE` so the existing row is returned on a retry. Step 2: if the row is already SUCCEEDED or FAILED, replay it (`200`/`422` with the replay header). Step 3: otherwise call Stripe passing the same key, then update the row. Status codes: `201 Created` (first success), `422` (declined), `202 Accepted` (timeout; still working, retry with same key).
+- *Note:* `stripe_charge`, `StripeCardDeclinedException` and `StripeTimeoutException` are placeholders the tutorial does not define. Also, when a retry finds a row still PENDING, the code falls through and calls Stripe again with the same key, which is safe only because Stripe deduplicates on that key.
+
+**Shell test commands** — `curl` sends web requests from the terminal. `-X POST` picks the method; `-H "Name: value"` adds a header; `-d '...'` supplies the body; `\` at line end continues the command. `$(uuidgen)` runs a tool that prints a random UUID and pastes the result; `IK="ik_abc123"` stores text in a variable and `$IK` reads it. `psql payments_db -c "..."` runs one SQL command against the database using PostgreSQL's command-line client. `localhost:5000` is this computer, port 5000 (Flask's default).
+- *Note:* the second `curl` omits `Content-Type: application/json`, so Flask would typically reject the body with `415 Unsupported Media Type`; add that header when running it.
+</details>
 
 ```sql
 -- Schema setup
@@ -1453,6 +2305,36 @@ psql payments_db -c "SELECT id, status, stripe_charge_id FROM payments WHERE ide
 
 ## Exercises
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Exercise** — A practice question to test your understanding. These are grouped into *Conceptual* (explain ideas), *Architecture* (design a system) and *Quantitative* (calculate with numbers).
+
+**At-most-once / at-least-once / exactly-once** — The three delivery promises. *At-most-once*: send once, never retry, so 0 or 1 effects. *At-least-once*: retry until acknowledged, so 1 or more effects. *Exactly-once*: exactly 1 effect; in practice at-least-once delivery plus a receiver that ignores duplicates. It is hardest because a sender can never be sure whether its last message arrived.
+
+**Idempotency key (client-side, before the request)** — A label identifying one business intent, created by the caller and saved before sending, so that a retry after a lost response can reuse it.
+
+**Dual-write problem / Outbox / `@Transactional`** — Changing a database *and* a message system cannot be done as one atomic step. `@Transactional` is a Spring (Java) label that wraps a method in a *database* transaction only; a Kafka publish inside it is outside that transaction, so one can succeed while the other fails. The *Outbox pattern* saves the event as a row in the same transaction.
+
+**`ON CONFLICT DO NOTHING` vs `DO UPDATE`** — PostgreSQL clauses used with `INSERT` when a unique rule is hit. `DO NOTHING` skips the insert silently (and returns no row). `DO UPDATE` changes the existing row (even a no-op change), which lets `RETURNING` hand back the existing row in a single statement.
+
+**`SELECT FOR UPDATE` on a shared balance** — Locks the row so other requests must wait one by one (*serialize*). At high *concurrency* (many simultaneous requests) this is a bottleneck. The alternative is an **append-only ledger**: insert new rows and add them up to get the balance.
+
+**Funds transfer** — Moving money from Account A to Account B. You must think about the idempotency key, **atomicity** (both the debit and the credit happen together, using one transaction), **rollback** (undo everything if a step fails) and **crash mid-transfer** (the transaction ensures partial work is discarded, and the retry reuses the same key).
+
+**Mobile app retry** — A phone app may automatically re-send after a connection drop. The client stores the key; the server uses a unique constraint and replays saved results.
+
+**Kafka consumer reprocessing 10,000 events** — After a restart the consumer re-reads old messages. Without protection that would create 10,000 duplicate shipments. A deduplication table (`processed_events`) or a unique constraint on the order's shipment prevents it.
+
+**Redis, TTL, steady state, KB/MB** — *Redis* is a fast in-memory store; *TTL* (time to live) deletes entries after a set time. *Steady state* is the level reached when old entries expire as fast as new ones arrive. **KB** (kilobyte) is about a thousand bytes and **MB** (megabyte) is about a thousand KB.
+
+**p99 latency** — The delay that 99% of requests beat; only the slowest 1% take longer. If p99 is 800 ms, 99 of 100 requests finish within 800 milliseconds (**ms**, thousandths of a second).
+
+**Threshold / throughput** — A *threshold* is a cut-off (here 1 second: slower than that counts as a timeout). *Throughput* is how many requests succeed per unit of work (here per 1,000 requests).
+</details>
+
 **Conceptual:**
 1. Explain the three delivery semantics: at-most-once, at-least-once, and exactly-once. Why is exactly-once the hardest to achieve? What is the practical implementation of exactly-once?
 2. What is an idempotency key? Why must it be generated client-side before the request is sent (not server-side in the response)?
@@ -1475,6 +2357,20 @@ psql payments_db -c "SELECT id, status, stripe_charge_id FROM payments WHERE ide
 
 ### Exercise 9
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Steady-state memory** — The amount of memory used once the system has been running long enough that expiring keys balance new ones. With a 24-hour TTL: the number of live keys is the hourly rate times 24.
+
+**The arithmetic** — 5,000 keys per hour × 24 hours = 120,000 keys alive. Each key stores a 2 KB response plus about 100 bytes of metadata (extra bookkeeping data), so about 2.1 KB. `×` means multiply and `≈` means "approximately equal". 120,000 × 2.1 KB = 252,000 KB, which is about **252 MB** (megabytes).
+
+**Is that a lot?** — A normal Redis server has 8–64 **GB** (gigabytes, a thousand MB), so 252 MB is tiny.
+
+**Scaling up** — At 10× the load (50,000 payments an hour) it is 2.52 GB, still fine on one machine. At 100× it is 25 GB, which needs **Redis Cluster** (several Redis servers each holding part of the data, i.e. *sharding*) or storing only a hash of the response instead of the whole body. A *hash* is a short fixed-size fingerprint of data.
+</details>
+
 **Steady-state memory at 24-hour TTL:**
 - Keys created per hour: 5,000
 - Keys alive at any time: 5,000/hour × 24 hours = 120,000 keys
@@ -1486,6 +2382,23 @@ This is well within a standard Redis instance (typically 8-64 GB). No concern.
 At 10× scale (50,000 payments/hour): 2.52 GB — still manageable on a single Redis node. At 100× scale: 25 GB — would require Redis Cluster or storing only response hash instead of full body.
 
 ### Exercise 10
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Throughput analysis** — Counting how many successful operations you get per fixed amount of traffic.
+
+**Percentages** — 2% of 1,000 is 20. So 20 requests time out. Without retry they are lost: 980 successes. With retry (same key) they succeed: 1,000. The increase is 20 per 1,000, i.e. 2%.
+
+**Retry with the same idempotency key** — Stripe either returns the stored result (if the first try did charge) or processes it fresh (if not). Either way exactly one charge exists.
+
+**Latency numbers** — **p99** is the time that 99% of requests beat. The solution compares about 800 ms for a full charge with about 100 ms for a key lookup. **ms** means milliseconds.
+
+**"Recovered successes" vs double charges** — The point is not just the extra 2%. Without a key, a naive retry could make a *second* charge. With the key, you get the success and zero double charges.
+- *Note:* the premise is slightly inconsistent. If p99 is 800 ms, fewer than 1% of calls exceed 800 ms, so a 1-second timeout would be hit by well under 2%. Treat the 2% as a given number for the exercise.
+</details>
 
 **Throughput analysis:**
 - 1,000 requests. 2% timeout = 20 requests timeout.
@@ -1504,22 +2417,89 @@ More importantly: these are not "recovered" successes — they are payments that
 ## Interview Questions
 
 ### Beginner
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Interview question** — A question hiring engineers ask to see how you think. The three below are the "beginner" tier.
+
+**Idempotency** — An action that has the same effect whether performed once or many times. *Real-world examples:* setting a thermostat to 20 degrees; pressing an elevator button; saving a file to the same name.
+
+**Payment API timeout** — Your program sent a charge request but never got a reply, so it does not know whether the card was charged. The safe way: retry with the same idempotency key so the processor returns the original outcome.
+
+**HTTP status codes 429 and 503** — Three-digit numbers in every web response. **429 Too Many Requests**: *you* are sending too fast (rate limited); slow down and retry later. **503 Service Unavailable**: the *server* is overloaded or down temporarily; retrying later may work. Both often include a `Retry-After` header saying how long to wait. Each is a case where retry is appropriate, which is why the retried action must be idempotent.
+</details>
+
 - What is idempotency? Give a real-world example of an idempotent operation.
 - What happens when a payment API call times out? How do you handle it safely?
 - What is the difference between a 429 and a 503 HTTP status code?
 
 ### Senior
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Senior level** — Questions for experienced engineers who are expected to explain the mechanisms.
+
+**UNIQUE constraint vs application-level check** — A *unique constraint* is a database rule enforced atomically, even for requests at the same instant. An application check (SELECT then INSERT) has a **race condition**: two requests both see "not found" before either inserts.
+
+**Dual-write problem and Outbox** — You cannot update a database and publish to a message system in one atomic step. The *Outbox pattern* saves the event as a row in the same database transaction as the data; a relay publishes it afterwards (at least once), and consumers deduplicate.
+
+**Mobile payment key design** — If the user closes the app mid-payment, the key must be saved on the device (durable storage) *before* the request so a restart can reuse it, or it must be derived from stable facts (like order ID).
+
+**`SELECT FOR UPDATE`** — A command that reads a row and locks it so others wait. Right for high-value rows with moderate traffic (a wallet). Wrong for *hot rows* (very busy), where everyone queues and throughput collapses; also risk of **deadlock** (two transactions each holding a lock the other needs, so both wait forever).
+</details>
+
 - Explain how a DB UNIQUE constraint provides idempotency guarantees. Why is an application-level check insufficient?
 - Walk through the dual-write problem. Why does the Outbox pattern solve it?
 - Design an idempotency key scheme for a mobile payment app where the user might close the app mid-transaction.
 - What is `SELECT FOR UPDATE`? When is it appropriate, and when does it cause problems?
 
 ### Staff
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Staff level** — A seniority above senior: engineers who design systems spanning teams.
+
+**Idempotency at every layer** — A request passes through several stages and each must handle duplicates. The **client** (the app) generates and stores the key. The **API gateway** (a single front door that receives all requests and forwards them to the right service) can pass the key through and reject missing ones. The **payment service** records the key with a unique constraint. The **external payment processor** (such as Stripe) gets the same key. The **Kafka consumer** (a program that reads messages) deduplicates events with a processed-events table.
+
+**Reconciliation investigation** — With 50 payments stuck in PENDING: look at ages, ask the processor for the true status of each, update records, publish missing events, and find the root cause (outage? bug? lost response?).
+
+**Idempotent producer vs transactional producer** — *Idempotent producer* (Kafka): stops duplicate messages in one partition caused by retries (broker tracks producer ID and sequence numbers). *Transactional producer*: also writes to several topics/partitions atomically, so all appear or none do, and can commit the consumer's progress in the same transaction. The transactional one builds on the idempotent one.
+</details>
+
 - Design the complete payment processing flow for a checkout system with idempotency at every layer: client, API gateway, payment service, external payment processor, and Kafka consumer.
 - A reconciliation job finds 50 payments stuck in PENDING state. Walk through your investigation and resolution steps.
 - Explain Kafka exactly-once semantics. What is the difference between idempotent producer and transactional producer?
 
 ### Principal
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Principal level** — The highest tier here: open-ended, large-scale design questions with trade-offs.
+
+**Global payment platform scale numbers** — *10M transactions/day* is about 115 per second on average (10,000,000 ÷ 86,400 seconds), with higher peaks. *5 regions* are five geographic data-centre locations. *24-hour idempotency window* means keys are remembered for a day.
+
+**Storage, expiry, cross-region synchronization** — *Storage*: where keys live. *Expiry*: when they are forgotten. *Cross-region synchronization*: making sure the same key sent to two regions is not processed twice. This is hard because regions are far apart and the link between them can fail. A common answer is to route each key to one "home" region, or use a globally consistent database.
+
+**Failure modes** — The ways the design can break (a region going down, a store losing data, a split network).
+
+**Redis-only idempotency store** — Redis is fast and keeps data in memory. What it offers: quick lookups and expiry. What can go wrong: data in memory may be lost on a crash or *failover* (switching to a backup server that has not received the latest writes), so a duplicate can slip through after the loss. Accept it only when a duplicate is cheap or a durable second check (a database constraint) exists behind it.
+
+**0.001% to 0.0001%** — A *percentage* is a part out of 100, so 0.001% means 1 in 100,000 payments. The question asks you to name the engineering steps that make double charges rarer (database constraints, durable client keys, reconciliation, better monitoring) and what each costs (latency, complexity, money).
+- *Note:* 1 in 10,000,000 is 0.00001%, not 0.0001% (which is 1 in 1,000,000); the question's percentage and fraction differ by a factor of ten.
+</details>
+
 - Design the idempotency architecture for a global payment platform: 10M transactions/day, 5 regions, 24-hour idempotency window. Address: storage, expiry, cross-region synchronization, and failure modes.
 - A team proposes using Redis for idempotency key storage (no database). Evaluate: what correctness properties does this provide? What can go wrong? Under what conditions would you accept this design?
 - The double-charge rate for your payment platform is 0.001% (1 in 100,000 payments). Your CEO says this is unacceptable. Walk through the engineering changes required to get this to 0.0001% (1 in 10M), and the trade-offs each change introduces.
@@ -1527,6 +2507,28 @@ More importantly: these are not "recovered" successes — they are payments that
 ---
 
 ## Summary
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Summary** — A short recap of the chapter's key points. Each bullet restates an idea you have met.
+
+**The core problem** — After a network timeout you cannot know whether the action succeeded. Retrying a non-idempotent action risks doing it twice.
+
+**Delivery semantics** — At-most-once → at-least-once → exactly-once. Exactly-once is *built* (at-least-once plus idempotent handlers); the network does not give it.
+
+**Idempotency key** — Generated by the client, saved before the request, sent in the `Idempotency-Key` header and forwarded to external APIs. It scopes deduplication to one business operation.
+
+**DB-level enforcement / TOCTOU** — A `UNIQUE` constraint on the key is the only reliable guard against simultaneous duplicates. **TOCTOU** (Time Of Check To Time Of Use) is the race where you check a condition ("not there yet") and the world changes before you act on it ("insert"). An application-level check has exactly this flaw.
+
+**Dual-write solution** — The outbox: write the data and an outbox event in one transaction; a relay publishes after commit; consumers must be idempotent via `ON CONFLICT` or a `processed_events` table.
+
+**PENDING state and reconciliation** — A timeout leaves the payment PENDING. A background job queries the external API and settles it as SUCCEEDED or FAILED, publishing the matching event.
+
+**Ledger design** — *Double-entry bookkeeping* records each transaction as a debit and a credit linked by a transaction ID, with a unique rule on `(transaction_id, account_id, entry_type)`, so repeats are ignored. The balance is *derived* (credits minus debits) rather than stored, so it cannot drift from the entries.
+</details>
 
 Idempotency is the engineering property that makes distributed systems correct under the inevitable failures of production:
 
@@ -1542,6 +2544,26 @@ Idempotency is the engineering property that makes distributed systems correct u
 
 ## What You Should Now Be Able To Explain
 
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Checklist of explanations** — Each ✅ line is something you should be able to say aloud in your own words. A ✅ is simply a checkmark emoji.
+
+**Client-side key generation** — The key is created before the request, not returned in the response, because a lost response would leave the client without a key to retry with.
+
+**UNIQUE constraint vs concurrent requests** — The database checks and inserts atomically, so of two simultaneous identical requests exactly one wins.
+
+**Dual-write atomicity gap / Outbox** — Two separate systems cannot commit together; the outbox closes the gap by putting the event inside the database transaction.
+
+**PENDING state machine and reconciliation loop** — A payment moves PENDING to SUCCEEDED or FAILED; a periodic job resolves any left in PENDING.
+
+**`SELECT FOR UPDATE` serializing hot rows / append-only ledger** — Locking a busy row forces transactions into a queue; adding new ledger rows instead avoids the wait.
+
+**Kafka idempotent producer vs consumer idempotency** — The producer-side feature prevents duplicate *messages in the log*; consumer-side deduplication (the `processed_events` table) prevents duplicate *effects* when a message is delivered twice.
+</details>
+
 - ✅ Why idempotency keys must be generated client-side before the request (not returned in the response)
 - ✅ How a DB UNIQUE constraint prevents the concurrent duplicate request race condition that application-level checks cannot
 - ✅ The dual-write atomicity gap and why the Outbox pattern closes it
@@ -1552,5 +2574,33 @@ Idempotency is the engineering property that makes distributed systems correct u
 ---
 
 ## What To Learn Next
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**Chapter 21 / Search Systems** — The next chapter. A *search system* helps users find documents by words quickly (like a website's search box).
+
+**Elasticsearch** — Popular open-source software that stores documents and searches them in milliseconds, even across billions of records. It is usually run on a cluster (a group of cooperating computers).
+
+**Full-text search** — Matching on the words *inside* documents (not just exact IDs), including handling word variations.
+
+**Read model** — A copy of data organised purely for fast reading (compare CQRS: separate designs for reads and writes). Search indexes are read models built from your main database.
+
+**Inverted index** — A lookup table from *word to the list of documents containing it*, like the index at the back of a book. It makes word search fast.
+
+**Relevance scoring (TF-IDF and BM25)** — Ranking search results by how well they match. *TF-IDF* (Term Frequency × Inverse Document Frequency) scores a word higher if it appears often in a document but rarely across all documents. *BM25* is a refined, widely used scoring formula in the same family.
+
+**Sharding and replication** — *Sharding* splits data into pieces spread across machines; *replication* keeps extra copies of each piece for safety and read capacity.
+
+**Near-real-time indexing / segment merge / freshness** — New documents become searchable within about a second, not instantly. Elasticsearch writes small files called *segments* and periodically *merges* them into bigger ones; *freshness* is how up to date search results are.
+
+**Index lifecycle management** — Automatic rules to move old data to cheaper storage or delete it.
+
+**Mapping explosion** — Too many different field names creating a huge, slow description of the data layout (the *mapping*).
+
+**Split-brain problem** — A cluster breaks into two groups that each think they are in charge, so they accept conflicting changes. It is a form of *network partition* (the network breaks so some computers cannot reach others even though all are running).
+</details>
 
 **Chapter 21 — Search Systems: Elasticsearch and Full-Text Search at Scale.** You have mastered data correctness across distributed operations. Chapter 21 covers specialized read models built for text search: inverted indexes (how Elasticsearch stores and retrieves documents in milliseconds across billions of records), relevance scoring (TF-IDF and BM25), sharding and replication in Elasticsearch, near-real-time indexing (the segment merge process and why it matters for freshness), and the operational challenges of running Elasticsearch at scale — index lifecycle management, mapping explosion, and the split-brain problem in ES clusters.

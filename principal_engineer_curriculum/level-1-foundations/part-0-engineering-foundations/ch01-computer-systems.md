@@ -393,6 +393,126 @@ Now add: the kitchen has one cutting board but many chefs (cores). When a chef n
                     └─────────────────┘
 ```
 
+#### The Multi-Core View — Private vs Shared Caches
+
+<details>
+<summary><b>📘 Prerequisites — plain-English explanations of every term in this section (click to expand)</b></summary>
+
+> New to computer science? Read these first. Terms are ordered so each one only builds on the ones before it.
+
+**CPU core** — One independent instruction-executing unit on the CPU chip. A "4-core CPU" is four of these side by side, each able to run its own thread at the same moment. *(explained fully in "Intuition" above)*
+
+**Chip / die** — The physical slab of silicon that contains the cores, the caches and their wiring. "On-chip" means "built into that same slab", which makes it fast to reach.
+
+**Socket** — The physical slot on the motherboard (the main circuit board) that a CPU chip plugs into. "One socket" = one CPU chip. Laptops have one; large servers often have two or more.
+
+**Private vs shared (cache)** — A *private* cache belongs to exactly one core; no other core can read it directly. A *shared* cache is used by all cores on the chip.
+- *Analogy:* each chef has their own counter (private L1/L2), but all chefs use the same pantry (shared L3).
+
+**L1i / L1d** — The L1 cache is usually split in two: **L1i** holds *instructions* (the program's steps) and **L1d** holds *data* (the values being worked on). "32K" / "48K" mean 32 and 48 kilobytes.
+
+**L2 / L3 cache, RAM** — The bigger, slower levels below L1. *(explained fully in "Intuition" and the diagram glossary above)* The new point here: L2 is still private to each core, while L3 and RAM are shared.
+
+**Parallelism (true parallelism)** — Several things happening at literally the same instant because there are several cores. Contrast with taking turns quickly on one core, which only *looks* simultaneous.
+- *Example:* 4 cores can run 4 threads at once; a 5th thread must wait for a turn.
+
+**Thread** — One independent sequence of instructions within a running program; the thing a core actually runs. *(explained fully in "Learning Objectives" above)*
+
+**Context switching** — The operating system pausing one thread on a core and resuming another so they can share it. *(explained fully in "Learning Objectives" above)*
+
+**Interconnect** — The internal wiring/network on the chip that carries data between the cores, the L3 cache and the memory controller.
+- *Analogy:* the corridors connecting all the chefs' stations to the shared pantry.
+
+**Stale copy** — An out-of-date duplicate. If Core 0 changes a value in its private cache, Core 1's private cache may still hold the old value — that copy is "stale".
+
+**Cache coherence / cache-coherence protocol** — The set of rules the hardware follows so all cores agree on the current value of each piece of memory. When one core writes, the protocol makes the other cores throw away (*invalidate*) their stale copies, so their next read fetches the new value.
+- *Why it matters:* this is automatic and correct, but not free — each invalidation forces another core to re-fetch data. That cost is the root of "false sharing" below.
+
+**MESI** — The classic cache-coherence protocol. Its name lists the four states a cached block can be in: **M**odified (I changed it; others' copies are invalid), **E**xclusive (only I have it, unchanged), **S**hared (several cores have identical copies), **I**nvalid (my copy is stale — don't use it).
+
+**Invalidate** — Mark a cached copy as no longer valid, so it must be re-fetched before use.
+
+**False sharing** — Two cores slowing each other down by writing to *different* variables that happen to sit in the same 64-byte cache line, so the coherence protocol keeps invalidating each other's copy. *(explained in "1. The CPU" below)*
+
+**Memory controller** — The circuit on the chip that actually talks to the RAM sticks: it turns "read address X" into the electrical signals RAM understands. All cores' memory requests go through it.
+
+**Contended / contention** — When several users compete for one limited resource and must wait for each other. "Shared L3 is contended" means all cores compete for the same L3 space.
+
+**Noisy neighbour** — A program that hogs a shared resource and slows down unrelated programs next to it.
+- *Example:* one thread scans 10 GB of data; its data floods the shared L3 and pushes out the small, frequently used data of a thread on another core, making that thread suddenly slower.
+
+**Server** — A computer whose job is to answer requests from other computers; data-centre servers are often big, multi-socket machines. *(explained fully in "Importance" above)*
+
+**NUMA (Non-Uniform Memory Access)** — A design used in multi-socket machines where each socket has its own nearby RAM. Memory access time is "non-uniform": fast for the socket's own (*local*) RAM, slower for the other socket's (*remote*) RAM.
+- *Analogy:* two kitchens in one building, each with its own pantry. Grabbing from your own pantry is quick; walking to the other kitchen's pantry takes longer.
+
+**NUMA node** — One socket plus its local RAM, treated as a unit ("node 0", "node 1").
+
+**Local vs remote access** — *Local:* a core reading RAM attached to its own socket. *Remote:* reading RAM attached to another socket, which means crossing the inter-socket link.
+
+**Inter-socket link (UPI / xGMI)** — The high-speed connection between CPU sockets on the same motherboard. **UPI** (Ultra Path Interconnect) is Intel's name for it; **xGMI** (also called Infinity Fabric between sockets) is AMD's.
+
+**`~1.5–3×` slower** — A remote memory access typically takes about one-and-a-half to three times as long as a local one (exact numbers depend on the machine).
+
+**`Cores 0–15`** — Cores are numbered starting from 0. "Cores 0–15" means 16 cores numbered 0 through 15.
+
+**`◄═══►`** — A two-way arrow: data travels in both directions over that link.
+
+</details>
+
+The diagram above zooms in on **one** core. A real CPU chip has several cores (typically 4–128) side by side. Each core has its own registers, L1, and L2. All cores on the chip share one L3 cache and reach main memory through a shared memory controller.
+
+```
+┌──────────────────────────── CPU CHIP (one socket) ───────────────────────────────┐
+│                                                                                  │
+│  ┌──── Core 0 ─────┐ ┌──── Core 1 ─────┐ ┌──── Core 2 ─────┐ ┌──── Core 3 ─────┐ │
+│  │ Registers       │ │ Registers       │ │ Registers       │ │ Registers       │ │
+│  │ L1i 32K L1d 48K │ │ L1i 32K L1d 48K │ │ L1i 32K L1d 48K │ │ L1i 32K L1d 48K │ │
+│  │ L2  1–2 MB      │ │ L2  1–2 MB      │ │ L2  1–2 MB      │ │ L2  1–2 MB      │ │
+│  │   (private)     │ │   (private)     │ │   (private)     │ │   (private)     │ │
+│  └────────┬────────┘ └────────┬────────┘ └────────┬────────┘ └────────┬────────┘ │
+│           │                   │                   │                   │          │
+│  ═════════╪═══════════════════╪═══════════════════╪═══════════════════╪══════════│
+│           │      On-chip      │  interconnect +   │  cache-coherence  │  (MESI)  │
+│  ═════════╪═══════════════════╪═══════════════════╪═══════════════════╪══════════│
+│           ▼                   ▼                   ▼                   ▼          │
+│  ┌────────────────────────────────────────────────────────────────────────────┐  │
+│  │                 L3 cache — SHARED by all cores (e.g. 32 MB)                │  │
+│  └─────────────────────────────────────┬──────────────────────────────────────┘  │
+│                                        │                                         │
+│                              ┌─────────▼─────────┐                               │
+│                              │ Memory controller │                               │
+│                              └─────────┬─────────┘                               │
+└────────────────────────────────────────┼─────────────────────────────────────────┘
+                                         │
+                               ┌─────────▼─────────┐
+                               │ Main memory (RAM) │
+                               │  shared, ~100 ns  │
+                               └───────────────────┘
+```
+
+**What this picture explains:**
+- **True parallelism:** 4 cores can run 4 threads at the *same instant*. More threads than cores means they must take turns (context switching).
+- **Private caches go stale:** if Core 0 writes a value into its L1, Core 1's L1 may still hold the old copy. The coherence protocol (MESI) fixes this by invalidating the other copies — which is exactly the mechanism behind **false sharing** described below.
+- **Shared L3 is contended:** a thread on one core that streams through huge amounts of data can push other cores' data out of L3 (the "noisy neighbour" effect).
+
+**Multi-socket servers (NUMA).** Big servers have two or more CPU chips (sockets), each with its *own* RAM. A core can read the other socket's RAM, but it has to cross a socket-to-socket link, which is slower:
+
+```
+┌────────── Socket 0 ──────────┐                   ┌────────── Socket 1 ──────────┐
+│  Cores 0–15 + shared L3      │◄═════════════════►│  Cores 16–31 + shared L3     │
+│                              │ inter-socket link │                              │
+└──────────────┬───────────────┘   (UPI / xGMI)    └──────────────┬───────────────┘
+               │ local: ~100 ns                                   │ local: ~100 ns
+       ┌───────▼───────┐                                  ┌───────▼───────┐
+       │ RAM (node 0)  │                                  │ RAM (node 1)  │
+       └───────────────┘                                  └───────────────┘
+
+Core 3 reading RAM on node 1 → must cross the link → ~1.5–3× slower ("remote" access)
+```
+
+This is the **NUMA** effect covered in "12. CPU Scheduling": keep a thread and the memory it uses on the same socket.
+
 ### Latency Cost Table (The Numbers Every Engineer Must Know)
 
 <details>
